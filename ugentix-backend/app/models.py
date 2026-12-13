@@ -119,3 +119,12 @@ class AnalysisArabic(Base):
     payload: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(20), default="composed")  # model | composed
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class IssueArabic(Base):
+    """One finding written again in Arabic: what happened, and what to change."""
+    __tablename__ = "issue_arabic"
+    issue_id: Mapped[str] = mapped_column(ForeignKey("issues.issue_id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), default="composed")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

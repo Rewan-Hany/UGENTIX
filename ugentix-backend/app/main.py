@@ -7,8 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import init_db
 from .errors import register_error_handlers
-from .routers import (account, analyses, analysis_arabic, applications, auth, capabilities, intelligence, market,
-                       reports, simulations, tests)
+from .routers import (account, analyses, analysis_arabic, applications, auth, capabilities, intelligence,
+                       issue_arabic, market, reports, simulations, tests)
 from .services.runner import recover_interrupted
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -48,7 +48,7 @@ app.add_middleware(
 register_error_handlers(app)
 for r in (auth.router, account.router, applications.router, tests.router, simulations.router, reports.router,
           market.router, intelligence.router, analyses.router, analysis_arabic.router,
-          capabilities.router):
+          issue_arabic.router, capabilities.router):
     app.include_router(r)
 
 

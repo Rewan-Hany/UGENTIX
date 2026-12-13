@@ -10,6 +10,7 @@ import { findingSentence } from '../../i18n/findings';
 import { typeWord } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { formatDateTime } from '../../lib/format';
+import { useEffect, useState } from 'react';
 import { issueService } from '../../services/issues';
 import { errorText } from '../../services/simulations';
 import '../../components/applications/applications.css';
@@ -20,6 +21,14 @@ export function IssueDetailsPage() {
   const { language } = useLanguage();
   const ar = language === 'ar';
   const { data, error, loading, reload } = useAsyncData(() => issueService.getIssue(id), [id]);
+  // The finding said in Arabic: written once on the server, shown here instead of the model's English.
+  const [arabic, setArabic] = useState<{ title: string; what_happened: string; what_to_change: string } | null>(null);
+  useEffect(() => {
+    if (!ar) { setArabic(null); return; }
+    let alive = true;
+    issueService.getArabic(id).then((r) => { if (alive) setArabic(r); }).catch(() => { if (alive) setArabic(null); });
+    return () => { alive = false; };
+  }, [id, ar]);
 
   if (loading && !data) return <div className="page"><LoadingState label="Loading issue…" /></div>;
   if (error != null || !data) {
@@ -36,7 +45,7 @@ export function IssueDetailsPage() {
       <BackLink to="/issues">Back to issues</BackLink>
       <div className="page-head">
         <div>
-          <h1>{ar ? findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '').replace(/["\u201c\u201d]+/g, ' ').replace(/\s{2,}/g, ' ').trim() : (issue.description.split('.')[0] || 'A finding')}</h1>
+          <h1>{ar ? (arabic?.title || findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '')) : (issue.description.split('.')[0] || 'A finding')}</h1>
           <SeverityBadge severity={issue.severity} />
         </div>
         <div className="page-head__actions">
@@ -48,7 +57,7 @@ export function IssueDetailsPage() {
         <div className="details-col">
           <Card title={ar ? 'الوصف' : 'Description'}>
             <p style={{ marginTop: 0 }}>
-              {ar ? findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '').replace(/["\u201c\u201d]+/g, ' ').replace(/\s{2,}/g, ' ').trim() : issue.description}
+              {ar ? (arabic?.what_happened || findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '')) : issue.description}
             </p>
             <dl className="info-list">
               <div><dt>{ar ? 'نوع المشكلة' : 'Issue type'}</dt><dd style={{ textTransform: 'capitalize' }}>{ar ? typeWord(issue.issue_type, true) : issue.issue_type.replace(/_/g, ' ')}</dd></div>
@@ -88,7 +97,9 @@ export function IssueDetailsPage() {
             </dl>
           </Card>
           <Card title={ar ? 'التوصية' : 'Recommendation'}>
-            {data.recommendation
+            {ar && arabic?.what_to_change
+              ? <p style={{ margin: 0 }}>{arabic.what_to_change}</p>
+              : data.recommendation
               ? <p style={{ margin: 0 }}>{data.recommendation}</p>
               : <Alert tone="warning">{ar ? `لم ينتج الوكيل توصية موثوقة من أدلة هذه المشكلة في هذه الجولة.${data.evidence.some((e) => e.recommendation_error) ? ` سبب التعذّر: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}` : `The agent did not produce a reliable recommendation from this finding’s evidence in this run.${data.evidence.some((e) => e.recommendation_error) ? ` Reason: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}`}</Alert>}
           </Card>
