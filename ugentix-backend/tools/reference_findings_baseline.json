@@ -1,0 +1,12 @@
+{
+  "site": "www.saucedemo.com",
+  "recorded_from": "sim_e2d4269fc9",
+  "codes": {
+    "goal_not_completed": 1,
+    "review_note": 1,
+    "action_failed": 1,
+    "failed_requests": 1,
+    "console_errors": 1
+  },
+  "findings": 5
+}

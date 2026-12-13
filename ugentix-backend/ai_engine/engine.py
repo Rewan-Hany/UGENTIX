@@ -38,10 +38,10 @@ from .security import UnsafeTarget, check_url
 from .tracker import JourneyTracker
 
 log = logging.getLogger("ugentix.engine")
-DEFAULT_SETTINGS = {"max_steps": 300, "timeout_seconds": 300, "max_pages": 8, "step_delay_ms": 250, "submit_forms": False, "nav_timeout_ms": 15000, "max_tabs": 25, "plan_budget_hours": 40}
+DEFAULT_SETTINGS = {"max_steps": 300, "timeout_seconds": 300, "max_pages": 8, "page_budget": 0, "step_delay_ms": 250, "submit_forms": False, "nav_timeout_ms": 15000, "max_tabs": 25, "plan_budget_hours": 40}
 
 
-LIMITS = {"max_steps": (10, 1000), "timeout_seconds": (30, 900), "max_pages": (1, 20), "step_delay_ms": (0, 3000), "nav_timeout_ms": (2000, 60000), "max_tabs": (5, 60), "max_retries": (1, 5), "max_targets": (1, 6), "plan_budget_hours": (4, 400)}
+LIMITS = {"max_steps": (10, 1000), "timeout_seconds": (30, 900), "max_pages": (1, 20), "page_budget": (0, 20), "step_delay_ms": (0, 3000), "nav_timeout_ms": (2000, 60000), "max_tabs": (5, 60), "max_retries": (1, 5), "max_targets": (1, 6), "plan_budget_hours": (4, 400)}
 
 #: Effort estimate per issue type, in engineering hours: the optimizer needs a number, so it gets a stated one.
 EFFORT_HOURS = {"broken_link": 3, "repeated_failure": 6, "incomplete_goal": 16, "missing_label": 6, "keyboard_trap": 12,
@@ -166,6 +166,9 @@ class RealEngine:
                 limits["hit"] = f"the limit of {settings['max_steps']} steps"
             elif time.monotonic() - started > settings["timeout_seconds"]:
                 limits["hit"] = f"the time limit of {settings['timeout_seconds']} seconds"
+            elif settings.get("page_budget") and len({st.page_url for st in tracker.steps if st.page_url}) >= int(settings["page_budget"]):
+                # A fast scan: the reader chose how many pages a run may cost, so the run stops opening new ones.
+                limits["hit"] = f"the page budget of {settings['page_budget']} pages"
             return limits["hit"] is not None
 
         notes: list[str] = []

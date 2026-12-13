@@ -47,6 +47,11 @@ class BaseAgent:
         self.decider = (LLMDecider(ctx.llm, self.agent_type, self.persona, ctx.base_url, allow_risky, allow_submit)
                         if ctx.llm is not None and ctx.llm.ready else None)
         self.reviewed_pages: set[str] = set()
+        # One decision per page state: the reply already carries several ranked options, so the next step on the
+        # same page state takes the next option instead of paying for another model call.
+        self._plan_key: str | None = None
+        self._plan: list = []
+        self._plan_findings: list = []
         self.last_load_ms: float | None = None
         # The persona this agent plays, as data: weights, beliefs, a surrender threshold. It scores the model's
         # options and records every decision (ai_engine/cognitive). None = personas unavailable: the model's own
@@ -215,7 +220,12 @@ class BaseAgent:
             if self.ctx.llm is not None and self.ctx.llm.cfg.mode == "require" and not self.ctx.llm.available:
                 raise RuntimeError("Required LLM unavailable or budget exhausted")
             return None
-        reply = self.decider.propose(objective, self.page_state(obs, objective, step, history, **extra))
+        state = self.page_state(obs, objective, step, history, **extra)
+        key = self._page_key(obs, state)
+        planned = self._take_from_plan(key, obs)
+        if planned is not None:
+            return planned
+        reply = self.decider.propose(objective, state)
         if reply is None:
             if self.ctx.llm is not None:
                 self.ctx.llm.fallback_steps += 1
@@ -226,7 +236,55 @@ class BaseAgent:
                     raise RuntimeError("Required LLM unavailable: no provider answered")
             return None
         self.note_findings(obs, reply.findings)
-        return self.choose_with_persona(reply, obs, step)
+        chosen = self.choose_with_persona(reply, obs, step)
+        self._keep_plan(key, reply, chosen)
+        return chosen
+
+    def _page_key(self, obs: Observation, state: dict) -> str:
+        """What makes two steps the same page state: the address plus the controls the model could choose from."""
+        import hashlib
+        labels = "|".join(str(e.get("label") or e.get("name") or e.get("text") or "")[:40]
+                          for e in (state.get("elements") or [])[:40])
+        return hashlib.sha256(f"{normalize(obs.url)}\x00{labels}".encode()).hexdigest()
+
+    def _keep_plan(self, key: str, reply, chosen) -> None:
+        """Remember the options this reply offered that were not chosen, for the next step on the same page."""
+        if not getattr(self, "plan_reuse", True):
+            return
+        rest = [d for d in (reply.decisions or []) if d is not chosen and d.action != "finish"]
+        self._plan_key, self._plan = (key, rest[:3]) if rest else (None, [])
+
+    def _take_from_plan(self, key: str, obs: Observation):
+        """The next option from the same page state's reply, or None when the page has moved on."""
+        if not getattr(self, "plan_reuse", True):
+            return None
+        if key != self._plan_key or not self._plan:
+            return None
+        while self._plan:
+            decision = self._plan.pop(0)
+            # The element the option names must still be on the page, or the option is stale.
+            if decision.action == "finish":
+                continue
+            if getattr(decision, "target", None) and not self._target_present(decision.target, obs):
+                continue
+            return decision
+        return None
+
+    @staticmethod
+    def _target_present(target: str, obs: Observation) -> bool:
+        wanted = str(target or "").strip().lower()
+        if not wanted:
+            return True
+        for group in (obs.links, obs.buttons):
+            for item in group:
+                text = str(item.get("text") or item.get("name") or "").strip().lower()
+                if text and (text == wanted or wanted in text or text in wanted):
+                    return True
+        for item in list(obs.inputs) + list(getattr(obs, "selects", []) or []):
+            name = str(item.get("name") or item.get("id") or "").strip().lower()
+            if name and (name == wanted or wanted in name):
+                return True
+        return False
 
     def choose_with_persona(self, reply, obs: Observation, step: int) -> Decision:
         """The persona's decision among the model's options, or the model's own pick when personas are unavailable."""
