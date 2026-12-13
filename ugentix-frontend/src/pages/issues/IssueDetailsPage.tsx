@@ -7,6 +7,7 @@ import { JourneyTimeline } from '../../components/simulations/parts';
 import { Alert, Button, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { findingSentence } from '../../i18n/findings';
+import { typeWord } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { formatDateTime } from '../../lib/format';
 import { issueService } from '../../services/issues';
@@ -35,7 +36,7 @@ export function IssueDetailsPage() {
       <BackLink to="/issues">Back to issues</BackLink>
       <div className="page-head">
         <div>
-          <h1>{ar ? findingSentence(issue.code ?? '', issue.params, true, issue.description) : (issue.description.split('.')[0] || 'A finding')}</h1>
+          <h1>{ar ? findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '').replace(/["\u201c\u201d]+/g, ' ').replace(/\s{2,}/g, ' ').trim() : (issue.description.split('.')[0] || 'A finding')}</h1>
           <SeverityBadge severity={issue.severity} />
         </div>
         <div className="page-head__actions">
@@ -47,10 +48,10 @@ export function IssueDetailsPage() {
         <div className="details-col">
           <Card title={ar ? 'الوصف' : 'Description'}>
             <p style={{ marginTop: 0 }}>
-              {ar ? findingSentence(issue.code ?? '', issue.params, true, issue.description) : issue.description}
+              {ar ? findingSentence(issue.code ?? '', { ...(issue.params || {}), goal: '' }, true, '').replace(/["\u201c\u201d]+/g, ' ').replace(/\s{2,}/g, ' ').trim() : issue.description}
             </p>
             <dl className="info-list">
-              <div><dt>{ar ? 'نوع المشكلة' : 'Issue type'}</dt><dd style={{ textTransform: 'capitalize' }}>{issue.issue_type.replace(/_/g, ' ')}</dd></div>
+              <div><dt>{ar ? 'نوع المشكلة' : 'Issue type'}</dt><dd style={{ textTransform: 'capitalize' }}>{ar ? typeWord(issue.issue_type, true) : issue.issue_type.replace(/_/g, ' ')}</dd></div>
               <div><dt>{ar ? 'الخطورة' : 'Severity'}</dt><dd><SeverityBadge severity={issue.severity} /></dd></div>
               <div><dt>{ar ? 'الصفحة المتأثرة' : 'Affected page'}</dt><dd>{issue.page_url}</dd></div>
               <div><dt>{ar ? 'وقت الاكتشاف' : 'Detected'}</dt><dd>{formatDateTime(issue.detected_at)}</dd></div>

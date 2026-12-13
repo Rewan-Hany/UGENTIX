@@ -1,14 +1,15 @@
 /* Two small pictures beside a finding: the problem, and the place to change. */
-.fv { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.fv { display: grid; grid-template-columns: 1fr; gap: var(--space-4); margin-top: var(--space-2); }
+@media (min-width: 640px) { .fv { grid-template-columns: 1fr 1fr; } }
 .fv__item { margin: 0; }
 .fv__frame {
-  display: block; padding: 0; border: 1px solid var(--color-border, #e6e6f0); border-radius: 12px;
+  display: block; width: 100%; padding: 0; border: 1px solid var(--color-border, #e6e6f0); border-radius: 12px;
   overflow: hidden; background: #fff; cursor: zoom-in; line-height: 0;
   transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2);
 }
 .fv__frame:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
-.fv__frame img { width: 132px; height: 84px; object-fit: cover; display: block; }
-.fv figcaption { margin-top: 4px; font-size: var(--text-xs); color: var(--color-text-secondary); font-weight: 500; }
+.fv__frame img { width: 100%; height: auto; max-height: 320px; object-fit: contain; display: block; background: #f7f7fb; }
+.fv figcaption { margin-top: 6px; font-size: var(--text-sm); color: var(--color-text-secondary); font-weight: 500; }
 .fv-missing { margin: 6px 0 0; font-size: var(--text-xs); color: var(--color-text-secondary); }
 .fv__zoom {
   position: fixed; inset: 0; z-index: 60; background: rgba(12, 12, 30, 0.72);
