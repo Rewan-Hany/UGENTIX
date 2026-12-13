@@ -24,7 +24,7 @@ export function IssueDetailsPage() {
   if (error != null || !data) {
     return (
       <div className="page">
-        <BackLink to="/issues">Back to issues</BackLink>
+        <BackLink to="/issues">{ar ? 'رجوع للمشاكل' : 'Back to issues'}</BackLink>
         <ErrorState title="Issue not found" message={errorText(error)} onRetry={reload} />
       </div>
     );
@@ -35,31 +35,31 @@ export function IssueDetailsPage() {
       <BackLink to="/issues">Back to issues</BackLink>
       <div className="page-head">
         <div>
-          <h1>Issue {issue.issue_id}</h1>
+          <h1>{ar ? findingSentence(issue.code ?? '', issue.params, true, issue.description) : (issue.description.split('.')[0] || 'A finding')}</h1>
           <SeverityBadge severity={issue.severity} />
         </div>
         <div className="page-head__actions">
-          <Button to={`/simulations/${simulation.simulation_id}`} variant="secondary">View simulation</Button>
-          <Button to={`/applications/${simulation.application_id}`} variant="secondary">View application</Button>
+          <Button to={`/simulations/${simulation.simulation_id}`} variant="secondary">{ar ? 'شوف المحاكاة' : 'View simulation'}</Button>
+          <Button to={`/applications/${simulation.application_id}`} variant="secondary">{ar ? 'شوف التطبيق' : 'View application'}</Button>
         </div>
       </div>
       <div className="details-grid">
         <div className="details-col">
-          <Card title="Description">
+          <Card title={ar ? 'الوصف' : 'Description'}>
             <p style={{ marginTop: 0 }}>
               {ar ? findingSentence(issue.code ?? '', issue.params, true, issue.description) : issue.description}
             </p>
             <dl className="info-list">
-              <div><dt>Issue type</dt><dd style={{ textTransform: 'capitalize' }}>{issue.issue_type.replace(/_/g, ' ')}</dd></div>
-              <div><dt>Severity</dt><dd><SeverityBadge severity={issue.severity} /></dd></div>
-              <div><dt>Affected page</dt><dd>{issue.page_url}</dd></div>
-              <div><dt>Detected</dt><dd>{formatDateTime(issue.detected_at)}</dd></div>
+              <div><dt>{ar ? 'نوع المشكلة' : 'Issue type'}</dt><dd style={{ textTransform: 'capitalize' }}>{issue.issue_type.replace(/_/g, ' ')}</dd></div>
+              <div><dt>{ar ? 'الخطورة' : 'Severity'}</dt><dd><SeverityBadge severity={issue.severity} /></dd></div>
+              <div><dt>{ar ? 'الصفحة المتأثرة' : 'Affected page'}</dt><dd>{issue.page_url}</dd></div>
+              <div><dt>{ar ? 'وقت الاكتشاف' : 'Detected'}</dt><dd>{formatDateTime(issue.detected_at)}</dd></div>
             </dl>
           </Card>
-          <Card title="The problem, and what to change">
+          <Card title={ar ? 'المشكلة، واللي تغيّره' : 'The problem, and what to change'}>
             <FindingVisuals issueId={data.issue.issue_id} explainMissing />
           </Card>
-          <Card title="Evidence">
+          <Card title={ar ? 'الدليل' : 'Evidence'}>
             {data.evidence.length === 0
               ? <EmptyState title={ar ? 'لا توجد صورة محفوظة لهذه المشكلة' : 'No screenshot was captured for this finding'} description={ar ? 'لم تتضمن بيانات هذه الجولة لقطة شاشة؛ ستظهر الأدلة هنا في الجولات الجديدة التي تلتقطها.' : 'This run has no stored screenshot for this finding. New runs capture the page where the issue is detected.'} />
               : <div style={{ display: 'grid', gap: 'var(--space-4)' }}>{data.evidence.map((e) => (
@@ -69,7 +69,7 @@ export function IssueDetailsPage() {
                   </figure>
                 ))}</div>}
           </Card>
-          <Card title="Related journey steps">
+          <Card title={ar ? 'خطوات الزائر المرتبطة' : 'Related journey steps'}>
             <p className="settings-note" style={{ marginBottom: 'var(--space-3)' }}>
               These are the steps taken by the related agent in this simulation. The draft data does not link an issue to specific steps.
             </p>
@@ -77,8 +77,8 @@ export function IssueDetailsPage() {
           </Card>
         </div>
         <div className="details-col">
-          <Card title="Seen by"><p style={{ margin: 0 }}>One of the simulated visitors hit this on {issue.page_url}.</p></Card>
-          <Card title="Related simulation">
+          <Card title={ar ? 'مين شافها' : 'Seen by'}><p style={{ margin: 0 }}>{ar ? 'واحد من الزوار التجريبيين وقف هنا في صفحة موقعك.' : <>One of the simulated visitors hit this on {issue.page_url}.</>}</p></Card>
+          <Card title={ar ? 'المحاكاة المرتبطة' : 'Related simulation'}>
             <dl className="info-list">
               <div><dt>Simulation</dt><dd><Link className="link" to={`/simulations/${simulation.simulation_id}`} style={{ textDecoration: 'underline' }}>{simulation.simulation_id}</Link></dd></div>
               <div><dt>Test</dt><dd>{simulation.test_id}</dd></div>
@@ -86,7 +86,7 @@ export function IssueDetailsPage() {
               <div><dt>Target URL</dt><dd>{data.target_url}</dd></div>
             </dl>
           </Card>
-          <Card title="Recommendation">
+          <Card title={ar ? 'التوصية' : 'Recommendation'}>
             {data.recommendation
               ? <p style={{ margin: 0 }}>{data.recommendation}</p>
               : <Alert tone="warning">{ar ? `لم ينتج الوكيل توصية موثوقة من أدلة هذه المشكلة في هذه الجولة.${data.evidence.some((e) => e.recommendation_error) ? ` سبب التعذّر: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}` : `The agent did not produce a reliable recommendation from this finding’s evidence in this run.${data.evidence.some((e) => e.recommendation_error) ? ` Reason: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}`}</Alert>}
