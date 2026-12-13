@@ -186,13 +186,14 @@ class RealEngine:
             notes.append("No LLM provider is available at the start of this run; " +
                          ("LLM_MODE=require, so the run stops here with its state saved."
                           if llm.cfg.mode == "require" else "the run continues on the rule-based path."))
-            if llm.cfg.mode == "require":
-                checkpoint.provider = llm.provider_snapshot()
-                store.save(checkpoint)
-                raise RuntimeError("No LLM provider is available (both the preferred provider and the fallback are "
-                                   "cooling down or unconfigured). The run stopped instead of inventing an answer; "
-                                   f"its state is saved in {store.path_for(run_key or 'run')}.")
+            # A run that cannot start is worth nothing to the reader. It still finishes: the visitors are marked
+            # stopped and every stage that needed a model says it did not run, in Arabic, on the analysis screen.
+            checkpoint.provider = llm.provider_snapshot()
+            store.save(checkpoint)
+            llm_unavailable_at_start = True
 
+        llm_exhausted = False
+        llm_unavailable_at_start = False
         all_issues: list[dict] = []
         all_findings: list = []
         all_feedback: list[dict] = []
@@ -211,6 +212,10 @@ class RealEngine:
                     pass
             for idx, a in enumerate(agents_cfg):
                 agent_id, agent_type = a["agent_id"], a["agent_type"]
+                if llm_unavailable_at_start:
+                    for rest in agents_cfg[idx:]:
+                        sink.agent_status(rest["agent_id"], "stopped")
+                    break
                 if should_stop() or (agent_failed and llm.cfg.mode == "require"):
                     for rest in agents_cfg[idx:]:
                         sink.agent_status(rest["agent_id"], "stopped")
@@ -220,13 +225,19 @@ class RealEngine:
                     sink.agent_status(agent_id, "finished")
                     continue
                 if llm.cfg.mode == "require" and not llm.available:
+                    # The models ran out of quota mid-run. Stopping the whole analysis would leave the reader with
+                    # nothing, so the run keeps everything it has collected and finishes: the remaining visitors
+                    # are marked stopped, and the stages that needed a model report themselves as not run.
                     checkpoint.browser = {"url": browser.current_url(),
                                           "storage_state": browser.save_storage_state()}
                     checkpoint.provider = llm.provider_snapshot()
                     store.save(checkpoint)
-                    raise RuntimeError("Both LLM providers became unavailable during the run. The run stopped "
-                                       "without inventing an answer; its state is saved in "
-                                       f"{store.path_for(run_key or 'run')} and can be resumed.")
+                    llm_exhausted = True
+                    for rest in agents_cfg[idx:]:
+                        sink.agent_status(rest["agent_id"], "stopped")
+                    notes.append("the model quota ran out during the run: the visitors still to go were stopped, "
+                                 "and every stage that needed a model reports itself as not run")
+                    break
                 sink.agent_status(agent_id, "active")
                 persona = persona_for(agent_type, a.get("agent_settings"))
                 ctx = AgentContext(browser, tracker, perf, target, goals, settings, should_stop,

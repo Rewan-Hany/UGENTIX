@@ -519,7 +519,9 @@ export function AnalysisPage() {
           : 'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.'}
       >
         {ar
-          ? <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ', وأول واحدة تلاقيها تحت في المشاكل والحلول'}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
+          ? (found === 0
+            ? <>الجولة دي ما سجّلتش مشاكل على الموقع{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}. لو جزء من التحليل ما اكتملش، هتلاقي تحته بالظبط إيه اللي ما اشتغلش.</>
+            : <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>)
           : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>}
       </Story>
       {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
