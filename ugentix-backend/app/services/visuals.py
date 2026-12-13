@@ -40,9 +40,11 @@ def _shot_for(issue, kind: str) -> dict[str, Any] | None:
         for item in items:
             if item.get("type") == "fix_preview" or item.get("preview"):
                 return item
-    for item in items:
-        if item.get("type") != "fix_preview":
-            return item
+    # A frame with no marked area cannot be cropped around the element, so a boxed one wins even if it is older.
+    for pool in ([i for i in items if i.get("box")], items):
+        for item in pool:
+            if item.get("type") != "fix_preview":
+                return item
     return items[0] if items else None
 
 

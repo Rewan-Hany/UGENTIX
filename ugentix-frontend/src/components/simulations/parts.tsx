@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Badge, type BadgeTone, EmptyState } from '../ui';
 import { AGENT_PROFILES, type AgentType } from '../../config/agents';
+import { arStep } from '../../i18n/engine';
 import { formatDateTime, formatTime } from '../../lib/format';
 import type { AgentAction, AgentRunStatus, JourneyStep, PerformanceMetric } from '../../types/simulation';
 import './simulations.css';
@@ -75,7 +76,7 @@ export function MetricsTable({ metrics }: { metrics: PerformanceMetric[] }) {
 }
 
 /** Vertical journey timeline. Each step shows the agent color. */
-export function JourneyTimeline({ steps }: { steps: JourneyStep[] }) {
+export function JourneyTimeline({ steps, ar = false }: { steps: JourneyStep[]; ar?: boolean }) {
   if (steps.length === 0) return <EmptyState title="No journey steps yet" description="Steps appear here as agents move through the application." />;
   return (
     <ol className="timeline">
@@ -85,12 +86,14 @@ export function JourneyTimeline({ steps }: { steps: JourneyStep[] }) {
             <span className="timeline__dot" style={{ background: 'var(--color-navy)' }} aria-hidden="true" />
             <div className="timeline__body">
               <div className="timeline__head">
-                <strong>Step {i + 1}</strong>
+                <strong>{ar ? `الخطوة ${i + 1}` : `Step ${i + 1}`}</strong>
                 <AgentName agentId={s.agent_id} />
-                <Badge tone={s.status === 'completed' ? 'success' : 'danger'}>{s.status === 'completed' ? 'Completed' : 'Failed'}</Badge>
+                <Badge tone={s.status === 'completed' ? 'success' : 'danger'}>
+                  {ar ? (s.status === 'completed' ? 'كمّلت' : 'فشلت') : (s.status === 'completed' ? 'Completed' : 'Failed')}
+                </Badge>
                 <span className="timeline__time">{formatTime(s.timestamp)}</span>
               </div>
-              <p className="timeline__action">{s.action}</p>
+              <p className="timeline__action">{ar ? (arStep(s.action_kind ?? '') || 'خطوة على الصفحة') : s.action}</p>
               <p className="timeline__url">{s.page_url}</p>
             </div>
           </li>

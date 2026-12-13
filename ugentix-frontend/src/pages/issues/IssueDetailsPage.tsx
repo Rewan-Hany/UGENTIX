@@ -1,10 +1,9 @@
 import { FindingVisuals } from '../../components/issues/FindingVisuals';
-import { EvidenceImage } from '../../components/issues/EvidenceImage';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../../components/applications/DetailLists';
 import { SeverityBadge } from '../../components/applications/StatusBadges';
 import { JourneyTimeline } from '../../components/simulations/parts';
-import { Alert, Button, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
+import { Alert, Button, Card, ErrorState, LoadingState } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { findingSentence } from '../../i18n/findings';
 import { typeWord } from '../../i18n/words';
@@ -15,6 +14,24 @@ import { issueService } from '../../services/issues';
 import { errorText } from '../../services/simulations';
 import '../../components/applications/applications.css';
 import '../../components/simulations/simulations.css';
+
+/** A run named the way a person names it: the day it ran, not an internal reference. */
+function runWord(startedAt: string | null | undefined, ar: boolean): string {
+  const when = startedAt ? formatDateTime(startedAt, '') : '';
+  const day = when.replace(/[\u2066-\u2069]/g, '').replace(/,?\s*\d{2}:\d{2}\s*UTC$/, '');
+  if (!day) return ar ? 'جولة سابقة' : 'an earlier run';
+  return ar ? `جولة ${day}` : `the run on ${day}`;
+}
+
+/** A site named by its address, without the protocol noise. */
+function siteWord(url: string | null | undefined): string {
+  if (!url) return '';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
 
 export function IssueDetailsPage() {
   const { id = '' } = useParams();
@@ -69,31 +86,22 @@ export function IssueDetailsPage() {
           <Card title={ar ? 'المشكلة، واللي تغيّره' : 'The problem, and what to change'}>
             <FindingVisuals issueId={data.issue.issue_id} explainMissing />
           </Card>
-          <Card title={ar ? 'الدليل' : 'Evidence'}>
-            {data.evidence.length === 0
-              ? <EmptyState title={ar ? 'لا توجد صورة محفوظة لهذه المشكلة' : 'No screenshot was captured for this finding'} description={ar ? 'لم تتضمن بيانات هذه الجولة لقطة شاشة؛ ستظهر الأدلة هنا في الجولات الجديدة التي تلتقطها.' : 'This run has no stored screenshot for this finding. New runs capture the page where the issue is detected.'} />
-              : <div style={{ display: 'grid', gap: 'var(--space-4)' }}>{data.evidence.map((e) => (
-                  <figure key={e.file} style={{ margin: 0 }}>
-                    <EvidenceImage url={e.url} ar={ar} />
-                    <figcaption className="settings-note">{e.label} · <a href={e.page_url} target="_blank" rel="noreferrer">{e.page_url}</a></figcaption>
-                  </figure>
-                ))}</div>}
-          </Card>
           <Card title={ar ? 'خطوات الزائر المرتبطة' : 'Related journey steps'}>
             <p className="settings-note" style={{ marginBottom: 'var(--space-3)' }}>
-              These are the steps taken by the related agent in this simulation. The draft data does not link an issue to specific steps.
+              {ar
+                ? 'دي الخطوات اللي الزائر عملها في الجولة، واللي وقف عندها في صفحتك.'
+                : 'These are the steps the visitor took in this run, and where they stopped on your page.'}
             </p>
-            <JourneyTimeline steps={data.related_steps} />
+            <JourneyTimeline steps={data.related_steps} ar={ar} />
           </Card>
         </div>
         <div className="details-col">
           <Card title={ar ? 'مين شافها' : 'Seen by'}><p style={{ margin: 0 }}>{ar ? 'واحد من الزوار التجريبيين وقف هنا في صفحة موقعك.' : <>One of the simulated visitors hit this on {issue.page_url}.</>}</p></Card>
-          <Card title={ar ? 'المحاكاة المرتبطة' : 'Related simulation'}>
+          <Card title={ar ? 'الجولة اللي شافت المشكلة' : 'The run that found it'}>
             <dl className="info-list">
-              <div><dt>Simulation</dt><dd><Link className="link" to={`/simulations/${simulation.simulation_id}`} style={{ textDecoration: 'underline' }}>{simulation.simulation_id}</Link></dd></div>
-              <div><dt>Test</dt><dd>{simulation.test_id}</dd></div>
-              <div><dt>Application</dt><dd>{data.application_name}</dd></div>
-              <div><dt>Target URL</dt><dd>{data.target_url}</dd></div>
+              <div><dt>{ar ? 'الجولة' : 'Run'}</dt><dd><Link className="link" to={`/simulations/${simulation.simulation_id}`} style={{ textDecoration: 'underline' }}>{runWord(simulation.started_at, ar)}</Link></dd></div>
+              <div><dt>{ar ? 'التطبيق' : 'Application'}</dt><dd>{data.application_name}</dd></div>
+              <div><dt>{ar ? 'الموقع' : 'Site'}</dt><dd><a href={data.target_url} target="_blank" rel="noreferrer">{siteWord(data.target_url)}</a></dd></div>
             </dl>
           </Card>
           <Card title={ar ? 'التوصية' : 'Recommendation'}>
