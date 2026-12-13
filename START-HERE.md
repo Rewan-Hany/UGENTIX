@@ -28,6 +28,7 @@
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+playwright install chromium
 uvicorn app.main:app --port 8000
 ```
 

@@ -100,10 +100,21 @@ if (-not (Test-Path $envFile)) {
     Copy-Item $example $envFile
     Write-Host ""
     Say 'A settings file was created and is open in Notepad.' 'عملتلك ملف إعدادات وفتحته في المفكرة.'
-    Say 'Paste GEMINI_API_KEY first; optionally configure GROQ_API_KEY, GROQ_MODEL and TAVILY_API_KEY. Save and run again.' 'حطي GEMINI_API_KEY الأول، وممكن تضيفي GROQ_API_KEY و GROQ_MODEL و TAVILY_API_KEY. احفظي وشغلي تاني.'
+    Say 'Paste your key on the line GEMINI_API_KEY= (nothing else on that line), save, close Notepad.' 'حطي المفتاح على السطر GEMINI_API_KEY= (مفيش حاجة تانية على السطر)، احفظي، واقفلي المفكرة.'
     Start-Process notepad.exe $envFile -Wait
-    exit 0
   }
+}
+# The settings file must really carry a key before the app is worth starting: an empty key opens the app but
+# leaves every check unable to analyse anything, which reads as "nothing works".
+$hasKey = Select-String -Path $envFile -Pattern '^\s*GEMINI_API_KEY\s*=\s*\S+' -ErrorAction SilentlyContinue
+if (-not $hasKey) {
+  Write-Host ""
+  Say 'No GEMINI_API_KEY in the settings file yet.' 'لسه مفيش مفتاح Gemini في ملف الإعدادات.'
+  Say 'Open it, paste the key after GEMINI_API_KEY= on its own line, save, then run start-ugentix.bat again.' 'افتحي الملف، والصقي المفتاح بعد GEMINI_API_KEY= لوحده على السطر، احفظي، وشغّلي start-ugentix.bat تاني.'
+  Say 'The app will still open without a key, but a check will say which parts could not run.' 'البرنامج هيفتح من غير مفتاح برضه، بس الفحص هيقول إن أجزاء ما اشتغلتش.'
+  Start-Process notepad.exe $envFile
+  Read-Host 'Press Enter to close this window / دوسي Enter عشان تقفلي النافذة'
+  exit 0
 }
 Say 'OK' 'تم'
 
