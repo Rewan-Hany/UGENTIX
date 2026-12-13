@@ -26,7 +26,7 @@ export const APP_NAV: NavItem[] = [
   { label: 'Analytics', to: '/analytics', icon: 'chart' },
   { label: 'Market research', to: '/market', icon: 'search' },
   { label: 'Evaluation', to: '/evaluation', icon: 'activity' },
-  { label: 'Optimization', to: '/optimization', icon: 'chart' },
+  { label: 'Improvement plan', to: '/optimization', icon: 'chart' },
   { label: 'Providers', to: '/providers', icon: 'activity' },
 ];
 

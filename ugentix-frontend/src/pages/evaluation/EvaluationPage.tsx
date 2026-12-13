@@ -7,6 +7,7 @@ import { intelligenceService, type IntelligenceBundle } from '../../services/int
 import { arConfig, arConfigDescription, arMarketReason } from '../../i18n/engine';
 import { errorText } from '../../services/simulations';
 import { API_URL, getToken } from '../../services/http';
+import { formatDateTime } from '../../lib/format';
 
 /**
  * The evaluation screen: three ways of turning one run into advice, measured side by side on the same run.
@@ -58,6 +59,20 @@ export function EvaluationPage() {
     URL.revokeObjectURL(url);
   }
 
+
+  /** A report named the way a person refers to it, never by its id. */
+  function reportLabel(isArabic: boolean, row?: { report_id: string; generated_at?: string }): string {
+    const target = row ?? newest;
+    if (!target) return isArabic ? 'تقرير' : 'Report';
+    const when = target.generated_at ? formatDateTime(target.generated_at) : '';
+    const index = (reports ?? []).findIndex((r) => r.report_id === target.report_id);
+    const ordinal = isArabic
+      ? (['الأول', 'التاني', 'التالت', 'الرابع', 'الخامس', 'السادس'][index] ?? '')
+      : (['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][index] ?? '');
+    if (index === 0 && !row) return isArabic ? 'أحدث تقرير' : 'the newest report';
+    return isArabic ? `التقرير ${ordinal}${when ? ` · ${when}` : ''}` : `the ${ordinal} report${when ? ` · ${when}` : ''}`;
+  }
+
   const data = bundle.data;
   const evaluation = data?.evaluation;
   const configurations = evaluation?.configurations ?? [];
@@ -67,11 +82,6 @@ export function EvaluationPage() {
       <div className="page-head">
         <div>
           <h1>{ar ? 'التقييم' : 'Evaluation'}</h1>
-          <p className="settings-note" style={{ margin: 0 }}>
-            {ar
-              ? 'نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم البياني وأبحاث السوق بيفرقوا فعلاً في إيه.'
-              : 'The same run read three ways, so you can see what the graph and the market research actually add.'}
-          </p>
         </div>
       </div>
 
@@ -93,8 +103,7 @@ export function EvaluationPage() {
         <>
           <Card title={ar ? 'أين جاءت الأرقام' : 'Where these numbers come from'}>
             <dl className="sim-facts">
-              <div className="sim-fact"><dt>{ar ? 'التقرير' : 'Report'}</dt><dd><Link className="link" to={`/reports/${data.report_id ?? newest?.report_id ?? ''}`}>{newest?.report_id}</Link></dd></div>
-              <div className="sim-fact"><dt>{ar ? 'البصمة' : 'Fingerprint'}</dt><dd>{evaluation.fingerprint ?? '—'}</dd></div>
+              <div className="sim-fact"><dt>{ar ? 'التقرير' : 'Report'}</dt><dd><Link className="link" to={`/reports/${data.report_id ?? newest?.report_id ?? ''}`}>{reportLabel(ar)}</Link></dd></div>
               <div className="sim-fact"><dt>{ar ? 'الحقيقة المعروفة' : 'Ground truth'}</dt><dd>{evaluation.ground_truth?.available ? `${evaluation.ground_truth.matched.length} / ${evaluation.ground_truth.total}` : (ar ? 'غير متاحة' : 'not available')}</dd></div>
             </dl>
             {!evaluation.ground_truth?.available && (
@@ -112,7 +121,7 @@ export function EvaluationPage() {
                 {reports.slice(0, 6).map((row) => (
                   <Link key={row.report_id} className="link" to={`/evaluation?report=${row.report_id}`}
                         style={{ fontWeight: row.report_id === newest?.report_id ? 700 : 400 }}>
-                    {row.report_id.replace('report_', '')}
+                    {reportLabel(ar, row)}
                   </Link>
                 ))}
               </div>

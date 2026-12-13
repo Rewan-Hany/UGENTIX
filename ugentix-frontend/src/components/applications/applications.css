@@ -54,3 +54,14 @@
 .issue-list__date { margin-inline-start: auto; font-size: var(--text-xs); color: var(--color-text-secondary); }
 .issue-list__desc { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
 .issue-list__url { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+
+/* Table headers: room to breathe and no clipped labels. The first column carries a sentence, so it gets a floor. */
+.data-table thead th {
+  white-space: nowrap;
+  line-height: 1.7;
+  padding-block: 14px 10px;
+  vertical-align: bottom;
+}
+.data-table thead th:first-child { min-width: 22rem; }
+.data-table tbody th { padding-block: 14px; }
+.table-wrap { padding-top: 2px; }

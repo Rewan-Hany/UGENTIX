@@ -105,7 +105,7 @@ export function IssuesPage() {
               <div className="table-wrap">
                 <table className="data-table sim-table" style={{ minWidth: 980 }}>
                   <caption className="sr-only">Issues</caption>
-                  <thead><tr><th scope="col">{ar ? 'المشكلة' : 'What went wrong'}</th><th scope="col">{ar ? 'النوع' : 'Kind'}</th><th scope="col">{ar ? 'الخطورة' : 'How bad'}</th><th scope="col">{ar ? 'الصفحة' : 'Page'}</th><th scope="col">{ar ? 'مين قابلها' : 'Who hit it'}</th></tr></thead>
+                  <thead><tr><th scope="col">{ar ? 'المشكلة' : 'What went wrong'}</th><th scope="col">{ar ? 'النوع' : 'Kind'}</th><th scope="col">{ar ? 'الخطورة' : 'How bad'}</th><th scope="col">{ar ? 'الصفحة' : 'Page'}</th><th scope="col">{ar ? 'مين شافها' : 'Who hit it'}</th></tr></thead>
                   <tbody>
                     {grouped.map(({ row: i, count: times }) => (
                       <tr key={i.issue_id}>

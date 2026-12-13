@@ -1614,3 +1614,8 @@ Object.assign(AR_TEXT, {
   "No finished run for this product": "مفيش جولة خلصت للمنتج ده",
   "Product": "المنتج",
 });
+
+Object.assign(AR_TEXT, {
+  'Improvement plan': 'خطة الإصلاح',
+  'مين شافها': 'مين شافها',
+});
