@@ -8,7 +8,7 @@ import { EvidenceViewer, Thumb } from './EvidenceViewer';
 import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { Story } from '../../components/ui';
+import { Story, FixBlock } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
@@ -102,6 +102,8 @@ function Health({ d }: { d: AnalysisDetail }) {
 }
 
 function IssueCard({ f, d, parentShots, onOpen, marked, toggle }: { f: Dossier; d: AnalysisDetail; parentShots?: Shot[]; onOpen: (s: Shot, before?: Shot) => void; marked: boolean; toggle: () => void }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const rep = f.reproduction?.status;
   return (
     <Card padding="lg">
@@ -115,7 +117,7 @@ function IssueCard({ f, d, parentShots, onOpen, marked, toggle }: { f: Dossier; 
         <p><strong>Expected:</strong> {f.expected}</p><p><strong>Actual:</strong> {f.actual}</p>
         <p><strong>User impact:</strong> {f.user_impact}</p>
         <p><strong>Possible business impact:</strong> {f.business_impact} <Tag kind="hypothesis" /> <span className="an-muted">{f.business_impact_label}</span></p>
-        <p><strong>Recommended fix:</strong> {f.recommendation} <span className="an-muted">({f.recommendation_source})</span></p>
+        <FixBlock code={(f as any).code ?? f.category} params={(f as any).params} recommendation={f.recommendation} ar={ar} />
         <p><strong>How to verify the fix:</strong> {f.verification}</p>
         {f.reproduction?.detail && <p className="an-muted">Re-check: {f.reproduction.detail}</p>}
         {f.technical_evidence.map((t, i) => <pre key={i} style={{ whiteSpace: 'pre-wrap', overflowX: 'auto' }}>{typeof t.value === 'string' ? t.value : JSON.stringify(t.value, null, 2)}</pre>)}
@@ -339,7 +341,7 @@ function Summary({ d, go, onOpen }: { d: AnalysisDetail; go: (t: string) => void
               {f.screenshots[0] ? <Thumb shot={f.screenshots[0]} onOpen={() => onOpen(f.screenshots[0])} /> : <span className="an-muted">{f.screenshot_note || 'No screenshot (non-visual issue).'}</span>}
               <span className="an-muted">Page: {f.page_url}. {f.reproduction?.status === 'reproduced' ? 'Seen again in a fresh browser.' : ''}</span>
             </Why>
-            <p><strong>How to fix:</strong> {f.recommendation}</p>
+            <FixBlock code={(f as any).code ?? f.category} params={(f as any).params} recommendation={f.recommendation} ar={ar} />
           </div>))}
         {dossiers.length > 3 && <Button variant="secondary" onClick={() => go('issues')}>See all {dossiers.length} problems</Button>}
       </Section>

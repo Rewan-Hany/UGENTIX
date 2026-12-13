@@ -8,6 +8,7 @@ export { LoadingState, EmptyState, ErrorState, SkeletonList } from './StateViews
 export { Hero, Guide, type GuideStep } from './Guide';
 export { Story } from './Story';
 export { Reveal } from './Reveal';
+export { FixBlock } from './FixBlock';
 export { Accordion, type AccordionItem } from './Accordion';
 export { PasswordInput } from './PasswordInput';
 export { Checkbox } from './Checkbox';

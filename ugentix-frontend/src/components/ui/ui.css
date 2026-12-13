@@ -232,3 +232,22 @@
 .ux-hero__blob { position: absolute; width: 320px; height: 320px; border-radius: 50%; filter: blur(46px); opacity: 0.5; pointer-events: none; }
 .ux-hero__blob--a { background: #d8c6f5; inset-block-start: -120px; inset-inline-end: -80px; }
 .ux-hero__blob--b { background: #d5f6eb; inset-block-end: -140px; inset-inline-start: -60px; }
+
+/* A recommended fix: one sentence, then the code on its own line, left to right and copyable. */
+.ux-fix { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.ux-fix__line { margin: 0; }
+.ux-code { position: relative; direction: ltr; text-align: left; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: #fbfaff; overflow: hidden; }
+.ux-code__body {
+  margin: 0; padding: 12px 100px 12px 16px; scroll-padding-left: 16px; /* physical: the code is always left to right */
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-xs);
+  direction: ltr; text-align: left; unicode-bidi: isolate; white-space: pre; overflow-x: auto;
+  color: var(--color-navy);
+}
+.ux-code__copy {
+  position: absolute; inset-block-start: 8px; inset-inline-end: 8px;
+  padding: 4px 10px; border-radius: var(--radius-pill); border: 1px solid var(--color-border-strong);
+  background: #fff; color: var(--color-brand-strong); font-size: var(--text-xs); font-weight: 600; cursor: pointer;
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-1);
+}
+.ux-code__copy:hover { background: var(--color-brand-soft); }
+.ux-code__copy:active { transform: scale(0.97); }

@@ -112,8 +112,8 @@ export function IssuesPage() {
                         <th scope="row" style={{ minWidth: 260, fontWeight: 600 }}>
                           <Link className="link" to={`/issues/${i.issue_id}`}>
                             {ar ? findingLine(i.code ?? i.issue_type, i.page_url, true) : (i.description || findingLine(i.code ?? i.issue_type, i.page_url, false))}
+                            {times > 1 && <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{ar ? ` · اتشافت ${count(times, true)} مرة` : ` · seen ${count(times, false)} times`}</span>}
                           </Link>
-                          {times > 1 && <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{ar ? ` · اتشافت ${count(times, true)} مرة` : ` · seen ${count(times, false)} times`}</span>}
                           <OriginalWording text={i.description} ar={ar} />
                         </th>
                         <td>{typeWord(i.issue_type, ar)}</td>
