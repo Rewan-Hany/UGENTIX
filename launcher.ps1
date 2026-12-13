@@ -106,7 +106,20 @@ if (-not (Test-Path $envFile)) {
 }
 # The settings file must really carry a key before the app is worth starting: an empty key opens the app but
 # leaves every check unable to analyse anything, which reads as "nothing works".
-$hasKey = Select-String -Path $envFile -Pattern '^\s*GEMINI_API_KEY\s*=\s*\S+' -ErrorAction SilentlyContinue
+# Notepad adds .txt to a name it does not recognise: say so in Arabic and open the folder instead of starting blind.
+$envTxt = Join-Path $app '.env.txt'
+if ((Test-Path $envTxt) -and -not (Test-Path $envFile)) {
+  Write-Host ""
+  Say 'The settings file is named .env.txt, and the app only reads .env.' 'ملف الإعدادات اسمه .env.txt، والبرنامج بيقرا .env بس.'
+  Say 'Right-click it, Rename, delete the .txt at the end, and keep the name .env.' 'كليك يمين عليه، Rename، امسحي .txt من الآخر، وسيبي الاسم .env.'
+  Start-Process explorer.exe $app
+  Read-Host 'Press Enter to close this window / دوسي Enter عشان تقفلي النافذة'
+  exit 0
+}
+# Read the file the way the app reads it now: any encoding, with or without quotes and trailing spaces.
+$envText = ''
+if (Test-Path $envFile) { $envText = Get-Content -Path $envFile -Raw -ErrorAction SilentlyContinue }
+$hasKey = $envText -match '(?m)^\s*GEMINI_API_KEY\s*=\s*["'']?\S+'
 if (-not $hasKey) {
   Write-Host ""
   Say 'No GEMINI_API_KEY in the settings file yet.' 'لسه مفيش مفتاح Gemini في ملف الإعدادات.'

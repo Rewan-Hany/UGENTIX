@@ -4,16 +4,45 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+def _read_settings_file(path: Path) -> str:
+    """The settings file as text, whatever Notepad saved it as.
+
+    A person editing this file by hand on Windows can easily save it as UTF-16, or with a byte-order mark, and a
+    plain UTF-8 read of that crashes the whole app before it starts. The file is theirs: read it, do not die on it.
+    """
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw[3:].decode("utf-8", errors="replace")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1", errors="replace")
+
+
 def _load_dotenv() -> None:
     path = Path(".env")
     if not path.exists():
+        # Notepad likes to add .txt to a name it does not recognise: say so instead of silently starting without
+        # the keys the reader just typed in.
+        for candidate in (".env.txt", "env.txt"):
+            if Path(candidate).exists():
+                import sys as _sys
+                print(f"UGENTIX: found {candidate} but the app reads .env - rename it to .env (no .txt).",
+                      file=_sys.stderr)
+                break
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in _read_settings_file(path).replace("\ufeff", "").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        key = key.strip().strip('"').strip("'").lstrip("\ufeff")
+        # A value pasted with a trailing space, wrapped in quotes, or followed by a comment is still that value.
+        value = value.split(" #")[0].strip().strip('"').strip("'").strip()
+        if key:
+            os.environ.setdefault(key, value)
 
 
 _load_dotenv()
