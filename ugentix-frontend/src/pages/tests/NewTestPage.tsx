@@ -43,7 +43,7 @@ export function NewTestPage() {
         ...(maxPages ? { max_pages: Number(maxPages) } : {}),
         ...(minutes ? { time_budget_minutes: Number(minutes) } : {}),
       });
-      navigate(`/simulations/${result.simulation_id}`);
+      navigate(`/analyses/${result.simulation_id}`);
     } catch (error) {
       setSubmitError(getServiceErrorMessage(error));
     } finally {

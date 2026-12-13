@@ -34,6 +34,8 @@ import { ReportsPage } from './pages/reports/ReportsPage';
 import { HowItWorksPage } from './pages/HowItWorksPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { OptimizationPage } from './pages/OptimizationPage';
+import { AnalysesPage } from './pages/analysis/AnalysesPage';
+import { AnalysisPage } from './pages/analysis/AnalysisPage';
 
 function RedirectKeepSearch({ to }: { to: string }) {
   const { search } = useLocation();
@@ -68,6 +70,8 @@ export default function App() {
         <Route path="agents" element={<Navigate to="/dashboard" replace />} />
         <Route path="providers" element={<ProvidersPage />} />
         <Route path="market" element={<MarketPage />} />
+        <Route path="analyses" element={<AnalysesPage />} />
+        <Route path="analyses/:id" element={<AnalysisPage />} />
         <Route path="tests/new" element={<NewTestPage />} />
         <Route path="app/new-test" element={<RedirectKeepSearch to="/tests/new" />} />
         <Route path="simulations" element={<SimulationsPage />} />

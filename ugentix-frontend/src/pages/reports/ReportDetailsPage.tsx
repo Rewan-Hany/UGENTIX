@@ -11,8 +11,6 @@ import { findingSentence, planTitle } from '../../i18n/findings';
 import { formatDateTime } from '../../lib/format';
 import { reportService } from '../../services/reports';
 import { IntelligencePanel } from './IntelligencePanel';
-import { RetestCard } from '../../components/reports/RetestCard';
-import { SectionIndex } from '../../components/reports/SectionIndex';
 import { errorText } from '../../services/simulations';
 import '../../components/applications/applications.css';
 import '../../components/simulations/simulations.css';
@@ -95,7 +93,6 @@ export function ReportDetailsPage() {
   const plan = summary?.improvement_plan;
   const comparison = summary?.persona_comparison;
   const graph = summary?.behaviour_graph;
-  const intelligence = (summary as unknown as { intelligence?: { market?: { status?: string }; strategy?: { status?: string } } })?.intelligence;
   const findings: Finding[] = ((summary as unknown as { findings?: Finding[] })?.findings) ?? [];
   const typeWord = (type: string) => (ISSUE_TYPE[type] ?? [type.replace(/_/g, ' '), type.replace(/_/g, ' ')])[ar ? 1 : 0];
   const classWord = (key: string) => (CLASSIFICATION[key] ?? [key.replace(/_/g, ' '), key.replace(/_/g, ' ')])[ar ? 1 : 0];
@@ -113,19 +110,7 @@ export function ReportDetailsPage() {
         </div>
       </div>
 
-      <SectionIndex
-        ar={ar}
-        findings={findings.length}
-        hasGraph={!!graph}
-        hasSimulation={!!comparison || r.journey_steps.length > 0}
-        marketStatus={intelligence?.market?.status}
-        strategyStatus={intelligence?.strategy?.status}
-        hasPlan={!!plan}
-        hasRetest={!!(r as { retest?: unknown }).retest}
-        health={typeof summary?.health_score === 'number' ? summary.health_score : null}
-      />
-      <div id="sec-retest"><RetestCard simulationId={r.simulation_id} retest={(r as { retest?: import('../../components/reports/RetestCard').RetestBlock | null }).retest} ar={ar} /></div>
-      <Card id="sec-overview" title="What the test found">
+      <Card title="What the test found">
         <dl className="sim-facts">
           <div className="sim-fact"><dt>Site</dt><dd><Link className="link" to={`/applications/${r.application_id}`}>{r.application_name}</Link></dd></div>
           <div className="sim-fact"><dt>Page tested</dt><dd style={{ overflowWrap: 'anywhere' }}>{r.test_configuration.target_url}</dd></div>
@@ -196,7 +181,7 @@ export function ReportDetailsPage() {
       )}
 
       {comparison && (comparison.total_points ?? 0) > 0 && (
-        <Card id="sec-simulation" title="Who hit what">
+        <Card title="Who hit what">
           <dl className="sim-facts">
             <div className="sim-fact"><dt>Every visitor hit</dt><dd>{comparison.counts?.universal ?? 0}</dd></div>
             <div className="sim-fact"><dt>Only some visitors hit</dt><dd>{comparison.counts?.persona_specific ?? 0}</dd></div>
@@ -225,7 +210,7 @@ export function ReportDetailsPage() {
       )}
 
       {graph && (typeof graph.node_ratio === 'number' || graph.unvisited_reachable?.length || graph.untested_paths?.length) && (
-        <Card id="sec-coverage" title="What the run covered">
+        <Card title="What the run covered">
           {!ar && graph.summary && <p style={{ marginTop: 0 }}>{graph.summary}</p>}
           <dl className="sim-facts">
             {typeof graph.node_ratio === 'number' && <div className="sim-fact"><dt>Pages and controls reached</dt><dd>{Math.round(graph.node_ratio * 100)}%</dd></div>}
@@ -250,7 +235,7 @@ export function ReportDetailsPage() {
         </Card>
       )}
 
-      <Card id="sec-findings" title={ar ? `ما وقف في الطريق (${findings.length})` : `What got in the way (${findings.length})`}>
+      <Card title={ar ? `ما وقف في الطريق (${findings.length})` : `What got in the way (${findings.length})`}>
         {findings.length === 0 ? (
           <EmptyState title="Nothing got in the way" description="This run did not report an issue on the pages it reached." />
         ) : (
@@ -326,7 +311,7 @@ export function ReportDetailsPage() {
         </Card>
       )}
 
-      <div id="sec-intelligence"><IntelligencePanel reportId={r.report_id} applicationName={r.application_name} ar={ar} /></div>
+      <IntelligencePanel reportId={r.report_id} applicationName={r.application_name} ar={ar} />
 
       <Card title="Speed and stability">
         <MetricsTable metrics={r.performance_metrics} />

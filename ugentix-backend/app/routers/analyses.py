@@ -1,0 +1,351 @@
+"""The analysis view: one run read as a pipeline, a product profile, findings with their evidence, and a re-test.
+
+The frontend has one screen per analysis. Everything here is assembled from what a run actually recorded: the
+simulation row, its issues, the report summary the engine wrote, and the intelligence bundle stored on it. A stage
+that produced nothing says so with a status and a reason, and nothing is filled in to make a screen look complete.
+
+``analysis_id`` is the simulation id: one analysis is one run.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..deps import current_user
+from ..errors import ApiError, not_found
+from ..models import Application, Issue, Simulation, User
+from ..services.data import get_sim, has_report, iso, user_sims
+
+router = APIRouter(prefix="/api", tags=["analyses"])
+
+DONE, PARTIAL, UNAVAILABLE, FAILED, RUNNING, PENDING = "done", "partial", "unavailable", "failed", "running", "pending"
+
+#: The twelve stages, in the order the analysis screen shows them.
+STAGE_LABELS = [
+    ("understand", "Understanding the product"),
+    ("test", "Testing it in a real browser"),
+    ("issues", "Detecting problems"),
+    ("evidence", "Collecting evidence"),
+    ("market", "Researching the market"),
+    ("customers", "Identifying customers"),
+    ("marketing", "Writing the marketing plan"),
+    ("growth", "Finding growth opportunities"),
+    ("plan", "Calculating the plan"),
+    ("roadmap", "Building the roadmap"),
+    ("report", "Writing the report"),
+    ("retest", "Re-test and compare"),
+]
+
+STATUS_WORD = {"completed": DONE, "failed": FAILED, "stopped": FAILED, "running": RUNNING, "queued": PENDING}
+
+
+def _app_for(db: Session, sim: Simulation) -> Application:
+    app = db.get(Application, sim.application_id)
+    if app is None:
+        raise not_found("This analysis has no product attached.")
+    return app
+
+
+def _issues(db: Session, simulation_id: str) -> list[Issue]:
+    return list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id).order_by(Issue.detected_at)))
+
+
+def _intel(sim: Simulation) -> dict:
+    summary = sim.report_summary or {}
+    return summary.get("intelligence") or {}
+
+
+def _stage(key: str, label: str, status: str, detail: str = "", error: str = "", hint: str = "") -> dict:
+    return {"key": key, "label": label, "status": status, "detail": detail, "error": error, "hint": hint,
+            "started_at": None, "ended_at": None}
+
+
+def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
+    """Twelve stages, each with the status the run itself produced."""
+    summary = sim.report_summary or {}
+    intel = _intel(sim)
+    market = intel.get("market") or {}
+    plan = intel.get("plan") or {}
+    strategy = intel.get("strategy") or {}
+    graph = intel.get("graph") or {}
+    run_status = STATUS_WORD.get(sim.simulation_status, PENDING)
+    pages = summary.get("pages") or []
+    shots = sum(len([e for e in (i.evidence or []) if e.get("file")]) for i in issues)
+    segments = market.get("segments") or []
+
+    stages = []
+    stages.append(_stage("understand", STAGE_LABELS[0][1], DONE if pages else (RUNNING if run_status == RUNNING else FAILED),
+                         detail=f"{len(pages)} page(s) read" if pages else ""))
+    stages.append(_stage("test", STAGE_LABELS[1][1], run_status,
+                         detail=", ".join(f"{k}: {v}" for k, v in (sim.agent_run_status or {}).items())))
+    stages.append(_stage("issues", STAGE_LABELS[2][1], DONE if issues else (RUNNING if run_status == RUNNING else DONE),
+                         detail=f"{len(issues)} issue row(s), {summary.get('finding_count', 0)} distinct finding(s)"))
+    stages.append(_stage("evidence", STAGE_LABELS[3][1], DONE if shots else (RUNNING if run_status == RUNNING else UNAVAILABLE),
+                         detail=f"{shots} screenshot(s) stored" if shots else "no screenshot was captured"))
+    stages.append(_stage("market", STAGE_LABELS[4][1], market.get("status") or UNAVAILABLE,
+                         detail=f"{len(market.get('evidence') or [])} evidence item(s) with a source",
+                         error="" if market.get("status") == "computed" else (market.get("reason") or ""),
+                         hint="" if market.get("status") == "computed" else "Configure a search provider (Tavily or Gemini grounding)."))
+    stages.append(_stage("customers", STAGE_LABELS[5][1], DONE if segments else UNAVAILABLE,
+                         detail=f"{len(segments)} segment(s) from the retrieved evidence" if segments else "no segments were derived",
+                         hint="" if segments else "Segments need retrieved market evidence."))
+    stages.append(_stage("marketing", STAGE_LABELS[6][1], strategy.get("status") or UNAVAILABLE,
+                         detail=f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} evidence-linked proposal(s)",
+                         error="" if strategy.get("status") in ("computed", "partial") else str(strategy.get("reason") or ""),
+                         hint="" if strategy.get("status") in ("computed", "partial") else "The plan needs a model call and market evidence."))
+    stages.append(_stage("growth", STAGE_LABELS[7][1], DONE if (plan.get("market_effect") or {}).get("reason") else UNAVAILABLE,
+                         detail=str((plan.get("market_effect") or {}).get("reason") or "")))
+    stages.append(_stage("plan", STAGE_LABELS[8][1], DONE if plan.get("status") == "computed" else (plan.get("status") or UNAVAILABLE),
+                         detail=f"{len(plan.get('selected') or [])} fix(es) inside the budget" if plan else "",
+                         hint="" if plan else "The plan needs at least one finding."))
+    stages.append(_stage("roadmap", STAGE_LABELS[9][1], DONE if plan.get("selected") else UNAVAILABLE,
+                         detail=f"{len(plan.get('selected') or [])} ordered action(s)" if plan.get("selected") else ""))
+    stages.append(_stage("report", STAGE_LABELS[10][1], DONE if has_report(sim) else (RUNNING if run_status == RUNNING else PENDING),
+                         detail="report stored" if has_report(sim) else ""))
+    retest = summary.get("retest")
+    stages.append(_stage("retest", STAGE_LABELS[11][1], DONE if retest else PENDING,
+                         detail=f"{retest['summary']['fixed']} fixed, {retest['summary']['unresolved']} still present" if retest else "not run yet"))
+
+    events = []
+    for event in (sim.agent_events or [])[-80:]:
+        if isinstance(event, dict):
+            events.append({"ts": event.get("ts") or event.get("at") or "", "stage": event.get("kind") or "step",
+                           "level": "error" if event.get("failed") else "info",
+                           "message": str(event.get("detail") or event.get("action") or event.get("label") or "")[:300]})
+    for note in (summary.get("notes") or [])[:20]:
+        events.append({"ts": "", "stage": "note", "level": "warn", "message": str(note)[:300]})
+    return {"stages": stages, "events": events}
+
+
+def _item(sim: Simulation, app: Application) -> dict:
+    summary = sim.report_summary or {}
+    prev = (sim.test_configuration or {}).get("previous_simulation_id")
+    completeness = summary.get("completeness") or ("partial" if summary.get("incomplete") else "complete")
+    return {
+        "analysis_id": sim.simulation_id,
+        "application_name": app.application_name,
+        "target_url": app.target_url,
+        "status": sim.simulation_status,
+        "started_at": iso(sim.started_at),
+        "ended_at": iso(sim.ended_at),
+        "issue_count": sim.issue_count or 0,
+        "health_score": summary.get("health_score"),
+        "parent_analysis_id": prev,
+        "is_retest": bool(prev),
+        "completeness": completeness,
+    }
+
+
+def _shot(issue: Issue, item: dict) -> dict:
+    return {
+        "issue_id": issue.issue_id,
+        "file": item.get("file"),
+        "url": f"/api/issues/{issue.issue_id}/evidence/{item.get('file')}",
+        "page_url": item.get("page_url"),
+        "label": item.get("label"),
+        "highlighted": bool(item.get("highlighted")),
+        "box": item.get("box") or None,
+        "viewport": item.get("viewport") or None,
+        "browser": item.get("browser") or "Chromium (Playwright)",
+        "captured_at": item.get("captured_at"),
+    }
+
+
+def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
+    """One dossier per distinct finding: what was seen, where, the evidence, and what to do about it."""
+    summary = sim.report_summary or {}
+    findings = summary.get("findings") or []
+    by_id = {i.issue_id: i for i in issues}
+    steps = sim.journey_steps or []
+    out = []
+    for finding in findings:
+        ids = finding.get("issue_ids") or ([finding["finding_id"]] if finding.get("finding_id") else [])
+        rows = [by_id[i] for i in ids if i in by_id]
+        if not rows:
+            continue
+        first = rows[0]
+        page = finding.get("page_url") or first.page_url
+        shots = [s for r in rows for s in (_shot(r, e) for e in (r.evidence or []) if e.get("file"))]
+        agent = first.related_agent
+        reproduce = [f"{s.get('action_type', 'step')}: {s.get('description', '')}"[:200]
+                     for s in steps if (not agent or s.get("agent_id") == agent) and s.get("page_url") == page][:6]
+        recommendation = next((r.recommendation for r in rows if r.recommendation), "")
+        out.append({
+            "finding_id": finding.get("finding_id"),
+            "issue_ids": ids,
+            "title": (finding.get("description") or first.description or "").split(".")[0][:160],
+            "explanation": finding.get("description") or first.description or "",
+            "category": finding.get("issue_type") or first.issue_type,
+            "code": finding.get("code") or getattr(first, "code", "") or "",
+            "params": dict(getattr(first, "params", None) or {}),
+            "severity": finding.get("severity") or first.severity,
+            "confidence": 0.9 if finding.get("issue_type") else 0.6,
+            "confidence_basis": "deterministic detector on the loaded page",
+            "page_url": page,
+            "affected_pages": finding.get("affected_pages") or [page],
+            "timestamp": iso(first.detected_at),
+            "environment": {"browser": "Chromium (Playwright)", "viewport": (shots[0]["viewport"] if shots else "not recorded"),
+                            "mode": sim.engine_mode},
+            "steps_to_reproduce": reproduce,
+            "expected": "",
+            "actual": finding.get("description") or first.description or "",
+            "technical_evidence": [{"kind": "detector_code", "value": finding.get("code") or first.issue_type},
+                                   {"kind": "params", "value": getattr(first, "params", None) or {}}],
+            "screenshots": shots,
+            "screenshot_note": "" if shots else "No screenshot was stored for this finding; the detector output above is the evidence.",
+            "user_impact": "",
+            "business_impact": "",
+            "business_impact_label": "",
+            "recommendation": recommendation,
+            "recommendation_source": "model" if recommendation else "none",
+            "verification": "Run the same test again and compare the two runs.",
+            "reproduction": {"status": "not_checked", "detail": "Reproduction was not attempted in this run."},
+        })
+    return out
+
+
+def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
+    """What the twelve tabs read. A section that produced nothing is reported with its status, never invented."""
+    summary = sim.report_summary or {}
+    intel = _intel(sim)
+    market = intel.get("market") or {}
+    strategy = intel.get("strategy") or {}
+    plan = intel.get("plan") or {}
+    graph = intel.get("graph") or {}
+    segments = market.get("segments") or []
+    evidence = market.get("evidence") or []
+
+    roadmap = []
+    for row in plan.get("selected") or []:
+        roadmap.append({"id": row.get("finding_id"), "kind": "fix", "category": "product",
+                        "title": row.get("title") or row.get("finding_id"), "order": row.get("order"),
+                        "hours": row.get("effort_hours"), "value": row.get("value_per_hour")})
+    for row in plan.get("left_out") or []:
+        roadmap.append({"id": row.get("finding_id"), "kind": "fix", "category": "postponed",
+                        "title": row.get("title") or row.get("finding_id"), "reason": row.get("reason")})
+    for row in (strategy.get("sections") or {}).get("roadmap") or []:
+        roadmap.append({"id": f"marketing-{len(roadmap)}", "kind": "marketing", "category": "campaign",
+                        "title": row.get("text", "")[:200]})
+
+    icp_rows = (strategy.get("sections") or {}).get("icp") or []
+    return {
+        "dossiers": _dossiers(sim, issues),
+        "evidence": [{"id": e.get("id"), "url": e.get("url"), "title": e.get("title"),
+                      "retrieved_at": e.get("retrieved_at"), "tier": e.get("tier")} for e in evidence],
+        "product_facts": {"pages": ", ".join((summary.get("pages") or [])[:5]),
+                          "findings": str(summary.get("finding_count") or 0),
+                          "agents": ", ".join((sim.agent_run_status or {}).keys())},
+        "icp": ({"status": "computed", "segments": segments, "market_evidence_used": bool(evidence),
+                 "hypotheses": icp_rows} if (segments or icp_rows) else
+                {"status": "unavailable", "reason": "no segments could be derived from retrieved evidence"}),
+        "strategy": strategy,
+        "plan": {"status": plan.get("status"), "roadmap": roadmap, "totals": plan.get("totals"),
+                 "constraints": plan.get("constraints"), "sensitivity": plan.get("sensitivity"),
+                 "alternatives": plan.get("alternatives"), "market_effect": plan.get("market_effect")},
+        "graph": graph,
+        "completeness": {"status": "partial" if summary.get("incomplete") else "complete",
+                         "missing": [n for n in (summary.get("notes") or []) if "could not" in str(n).lower()][:5]},
+    }
+
+
+def _retest_block(sim: Simulation, issues: list[Issue]) -> dict | None:
+    summary = sim.report_summary or {}
+    block = summary.get("retest")
+    if not block:
+        return None
+    by_id = {i.issue_id: i for i in issues}
+    implemented = set((summary.get("implemented_issue_ids") or []))
+    rows = []
+    for bucket in ("fixed", "unresolved", "new", "unverified"):
+        for row in block.get(bucket) or []:
+            issue = by_id.get(row.get("issue_id") or "")
+            rows.append({"title": (issue.description.split(".")[0][:160] if issue else row.get("description", "")[:160]),
+                         "severity": row.get("severity"), "status": bucket,
+                         "marked_implemented": bool(row.get("previous_issue_id") in implemented)})
+    return {"summary": block.get("summary"), "findings": rows, "method": block.get("method"),
+            "pages_rechecked": block.get("pages_rechecked")}
+
+
+def _detail(db: Session, sim: Simulation, app: Application, issues: list[Issue]) -> dict:
+    summary = sim.report_summary or {}
+    personas = summary.get("personas") or {}
+    recent = (sim.journey_steps or [])[-20:]
+    prev = (sim.test_configuration or {}).get("previous_simulation_id")
+    siblings = [s for s in db.scalars(select(Simulation).where(Simulation.application_id == sim.application_id,
+                                                               Simulation.user_id == sim.user_id))]
+    retests = [{"analysis_id": s.simulation_id, "status": s.simulation_status, "started_at": iso(s.started_at)}
+               for s in siblings if (s.test_configuration or {}).get("previous_simulation_id") == sim.simulation_id]
+    parent = db.get(Simulation, prev) if prev else None
+    return {
+        **_item(sim, app),
+        "pipeline": _pipeline(sim, issues),
+        "product_profile": ({"status": "ok", "pages": summary.get("pages") or [],
+                             "name": app.application_name, "url": app.target_url,
+                             "description": app.description or ""} if summary.get("pages") else
+                            {"status": "failed", "failures": ["the run did not record a page"]}),
+        "analysis": _analysis_block(sim, issues),
+        "retest": _retest_block(sim, issues),
+        "retests": retests,
+        "parent": _item(parent, _app_for(db, parent)) if parent is not None else None,
+        "simulation": {"agents": sim.agent_run_status or {}, "steps_recorded": len(sim.journey_steps or []),
+                       "personas": list(personas.values()) if isinstance(personas, dict) else personas,
+                       "label": summary.get("llm", {}).get("mode") if isinstance(summary.get("llm"), dict) else None,
+                       "recent_steps": recent},
+        "performance": sim.performance_metrics or [],
+        "implemented_issue_ids": summary.get("implemented_issue_ids") or [],
+    }
+
+
+@router.get("/analyses")
+def list_analyses(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Every run of this user's products, newest first, with the one field a list needs: what came of it."""
+    apps = {a.application_id: a for a in db.scalars(select(Application).where(Application.user_id == user.user_id))}
+    return [_item(s, apps[s.application_id]) for s in user_sims(db, user) if s.application_id in apps]
+
+
+@router.get("/analyses/{analysis_id}")
+def get_analysis(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    sim = get_sim(db, user, analysis_id)
+    return _detail(db, sim, _app_for(db, sim), _issues(db, analysis_id))
+
+
+@router.get("/analyses/{analysis_id}/progress")
+def analysis_progress(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """What the progress screen polls: the stages, the events and how much has been recorded so far."""
+    sim = get_sim(db, user, analysis_id)
+    issues = _issues(db, analysis_id)
+    return {"analysis_id": analysis_id, "status": sim.simulation_status,
+            "pipeline": _pipeline(sim, issues), "steps_recorded": len(sim.journey_steps or []),
+            "issues_so_far": len(issues)}
+
+
+@router.post("/analyses/{analysis_id}/retest", status_code=202)
+def retest_analysis(analysis_id: str, body: dict | None = None, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """Repeat this analysis after a fix. The findings the user ticked are recorded as the ones they implemented."""
+    sim = get_sim(db, user, analysis_id)
+    if sim.simulation_status in ("queued", "running"):
+        raise ApiError(409, "still_running", "Wait for this analysis to finish before re-testing it.")
+    body = body or {}
+    implemented = [str(x) for x in (body.get("implemented_issue_ids") or [])][:200]
+    config = dict(sim.test_configuration or {})
+    if not config.get("selected_agents"):
+        raise ApiError(409, "not_retestable", "This analysis has no stored configuration to repeat.")
+    if body.get("refresh_market"):
+        config["market_research"] = True
+    config["previous_simulation_id"] = sim.simulation_id
+    config["implemented_issue_ids"] = implemented
+    from .tests import _start
+    result = _start(db, user, _app_for(db, sim), config)
+    if implemented:
+        summary = dict(sim.report_summary or {})
+        summary["implemented_issue_ids"] = implemented
+        sim.report_summary = summary
+        from sqlalchemy.orm.attributes import flag_modified
+        flag_modified(sim, "report_summary")
+        db.commit()
+    return result

@@ -19,6 +19,7 @@ export const APP_NAV: NavItem[] = [
   { label: 'Dashboard', to: '/dashboard', icon: 'dashboard' },
   { label: 'Applications', to: '/applications', icon: 'globe' },
   { label: 'New Test', to: '/tests/new', icon: 'newTest' },
+  { label: 'Analyses', to: '/analyses', icon: 'report' },
   { label: 'Simulations', to: '/simulations', icon: 'simulation' },
   { label: 'Issues', to: '/issues', icon: 'bug' },
   { label: 'Reports', to: '/reports', icon: 'report' },

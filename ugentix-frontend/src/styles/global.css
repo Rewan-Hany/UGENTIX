@@ -42,3 +42,43 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [dir='rtl'] code, [dir='rtl'] pre { direction: ltr; text-align: left; unicode-bidi: isolate; }
 [dir='rtl'] input[type='email'], [dir='rtl'] input[type='url'], [dir='rtl'] input[type='password'] { direction: ltr; text-align: end; }
 [dir='rtl'] body { font-family: var(--font-sans), 'Segoe UI', Tahoma, 'Noto Sans Arabic', Arial, sans-serif; }
+
+/* ------------------------------------------------------------------------------------------------
+   Motion and warmth. Every animation here carries meaning: something arrived, something is working,
+   or something changed. Nothing loops in the background and nothing delays a click.
+   ------------------------------------------------------------------------------------------------ */
+html { scroll-behavior: smooth; }
+body { background-image: var(--gradient-page); }
+
+::selection { background: var(--color-brand-soft); color: var(--color-navy); }
+
+.page { animation: page-in var(--dur-3) var(--ease-out) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* A short, staggered reveal for lists and grids: the eye follows the order things appear in. */
+.reveal > * { animation: reveal-up var(--dur-3) var(--ease-out) both; }
+.reveal > *:nth-child(1) { animation-delay: 20ms; }
+.reveal > *:nth-child(2) { animation-delay: 60ms; }
+.reveal > *:nth-child(3) { animation-delay: 100ms; }
+.reveal > *:nth-child(4) { animation-delay: 140ms; }
+.reveal > *:nth-child(5) { animation-delay: 180ms; }
+.reveal > *:nth-child(6) { animation-delay: 220ms; }
+@keyframes reveal-up { from { opacity: 0; transform: translateY(12px) scale(0.995); } to { opacity: 1; transform: none; } }
+
+/* Loading that says what it is doing: a soft bar that sweeps while a stage runs. */
+.ux-progress { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--color-brand-soft); overflow: hidden; }
+.ux-progress__bar { position: absolute; inset-block: 0; width: 40%; border-radius: inherit; background: var(--gradient-brand); animation: progress-sweep 1.4s var(--ease-out) infinite; }
+@keyframes progress-sweep { 0% { inset-inline-start: -40%; } 100% { inset-inline-start: 100%; } }
+
+/* Skeletons: the shape of what is coming, so the page does not jump when it lands. */
+.ux-skeleton { border-radius: var(--radius-md); background: linear-gradient(100deg, #f1eefb 30%, #faf9ff 50%, #f1eefb 70%); background-size: 220% 100%; animation: skeleton 1.3s linear infinite; }
+@keyframes skeleton { from { background-position: 180% 0; } to { background-position: -40% 0; } }
+
+/* A friendly nudge for the one action a screen wants you to take. */
+.pulse-once { animation: pulse-once 1.6s var(--ease-out) 1; }
+@keyframes pulse-once { 0%, 100% { box-shadow: var(--shadow-brand); } 45% { box-shadow: 0 0 0 10px rgba(109, 91, 240, 0.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .page, .reveal > *, .pulse-once, .ux-progress__bar, .ux-skeleton { animation: none !important; }
+}

@@ -1,12 +1,11 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
+import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { reportService } from '../../services/reports';
 import { intelligenceService, type IntelligenceBundle } from '../../services/intelligence/intelligenceService';
 import { arConfig, arConfigDescription, arMarketReason } from '../../i18n/engine';
 import { errorText } from '../../services/simulations';
-import { API_URL, getToken } from '../../services/http';
 
 /**
  * The evaluation screen: three ways of turning one run into advice, measured side by side on the same run.
@@ -44,25 +43,6 @@ export function EvaluationPage() {
   const evaluation = data?.evaluation;
   const configurations = evaluation?.configurations ?? [];
 
-  /** Download the evaluation the screen is showing: the rows are computed for this run, not re-derived here. */
-  async function download(format: 'csv' | 'json') {
-    const id = data?.report_id ?? newest?.report_id;
-    if (!id) return;
-    const token = getToken();
-    const res = await fetch(`${API_URL}/api/reports/${encodeURIComponent(id)}/evaluation/export?format=${format}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ugentix-evaluation-${id}.${format}`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-
   return (
     <div className="page">
       <div className="page-head">
@@ -73,10 +53,6 @@ export function EvaluationPage() {
               ? 'ثلاث طرق لتحويل نفس الاختبار إلى نصيحة، مقاسة على نفس النتيجة.'
               : 'Three ways of turning the same run into advice, measured on the same run.'}
           </p>
-        </div>
-        <div className="page-head__actions no-print">
-          <Button variant="secondary" onClick={() => download('csv')}>{ar ? 'تنزيل CSV' : 'Download CSV'}</Button>
-          <Button variant="secondary" onClick={() => download('json')}>{ar ? 'تنزيل JSON' : 'Download JSON'}</Button>
         </div>
       </div>
 
