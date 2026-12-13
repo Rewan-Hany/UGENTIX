@@ -121,7 +121,14 @@ export function ReportDetailsPage() {
     <div className="page">
       <div className="no-print"><BackLink to="/reports">Back to reports</BackLink></div>
       <div className="page-head">
-        <div><h1>Report {r.report_id}</h1><SimulationStatusBadge status={r.simulation_status} /></div>
+        <div>
+          <h1>
+            {ar
+              ? `تقرير فحص ${r.application_name} · ${formatDateTime(r.generated_at, '').replace(/[\u2066-\u2069]/g, '').replace(/,?\s*\d{2}:\d{2}\s*UTC$/, '')}`
+              : `The check on ${r.application_name} · ${formatDateTime(r.generated_at, '').replace(/[\u2066-\u2069]/g, '').replace(/,?\s*\d{2}:\d{2}\s*UTC$/, '')}`}
+          </h1>
+          <SimulationStatusBadge status={r.simulation_status} />
+        </div>
         <div className="page-head__actions no-print">
           <Button icon="report" onClick={() => window.print()}>Print report</Button>
           <Button to={`/simulations/${r.simulation_id}`} variant="secondary">View simulation</Button>
