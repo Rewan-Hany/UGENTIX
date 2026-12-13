@@ -18,7 +18,7 @@ from ..database import get_db
 from ..deps import current_user
 from ..errors import not_found
 from ..models import Issue, IssueArabic, User
-from .analysis_arabic import CODE_AR, _tidy
+from .analysis_arabic import CODE_AR, _latinise, _tidy
 
 router = APIRouter(prefix="/api", tags=["issues"])
 log = logging.getLogger("ugentix")
@@ -137,7 +137,7 @@ def issue_arabic(issue_id: str, user: User = Depends(current_user), db: Session 
     # writing the better one, and the reader never sees the composed words again once the model has answered.
     stale = bool(cached) and cached.source != "model" and _older_than(cached, minutes=30)
     if cached and not stale:
-        return json.loads(cached.payload)
+        return _latinise(json.loads(cached.payload))
     payload = _from_model(issue) or _composed(issue)
     if cached:
         cached.payload = json.dumps(payload, ensure_ascii=False)
@@ -146,4 +146,4 @@ def issue_arabic(issue_id: str, user: User = Depends(current_user), db: Session 
         db.add(IssueArabic(issue_id=issue_id, payload=json.dumps(payload, ensure_ascii=False),
                            source=payload.get("source", "composed")))
     db.commit()
-    return payload
+    return _latinise(payload)

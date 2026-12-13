@@ -89,9 +89,28 @@ def _host(url: str | None) -> str:
 _DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 
 
+_TO_LATIN = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
 def _ar_digits(text: str) -> str:
-    """The reader's own numerals: an Arabic sentence with 82 in it reads as a foreign number."""
-    return text.translate(_DIGITS)
+    """Counts stay in Western digits.
+
+    Arabic-Indic digits were tried and reverted: at the size these cards render, ٥ is indistinguishable from a zero,
+    so "٥٥ مصدر" reads as "00 مصدر" and a reader believes nothing was read. Every count in this app is written the
+    way the reader's phone shows numbers: 55.
+    """
+    return text.translate(_TO_LATIN)
+
+
+def _latinise(value):
+    """Every count in a stored Arabic payload, in Western digits, so an old row reads correctly too."""
+    if isinstance(value, str):
+        return _ar_digits(value)
+    if isinstance(value, list):
+        return [_latinise(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _latinise(v) for k, v in value.items()}
+    return value
 
 
 def _hours(n: float) -> str:
@@ -451,7 +470,7 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
     sim: Simulation = get_sim(db, user, analysis_id)
     cached = db.scalar(select(AnalysisArabic).where(AnalysisArabic.analysis_id == sim.simulation_id))
     if cached:
-        return json.loads(cached.payload)
+        return _latinise(json.loads(cached.payload))
 
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
     digest = _digest(detail)
@@ -460,4 +479,4 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
                          source=payload.get("source", "composed"))
     db.add(row)
     db.commit()
-    return payload
+    return _latinise(payload)

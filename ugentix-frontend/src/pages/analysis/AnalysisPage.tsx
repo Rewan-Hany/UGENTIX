@@ -555,8 +555,14 @@ export function AnalysisPage() {
       {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
       {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report').map((s) => (
         <Alert key={s.key} tone="warning">
-          <strong>{ar ? `جزء من التحليل ما اكتملش: ${STAGE_AR[s.key] ?? s.label}` : `Part of this analysis did not finish: ${s.label}`}</strong>{' '}
-          {ar ? 'ده معناه إن الجزء ده مش موجود في الجولة دي، مش إنه سليم.' : 'That means this part is missing from this run, not that it is fine.'}
+          <strong>
+            {s.status === 'partial'
+              ? (ar ? `الجزء ده طلع جزء منه بس: ${STAGE_AR[s.key] ?? s.label}` : `This part came out only partly: ${s.label}`)
+              : (ar ? `جزء من التحليل ما اكتملش: ${STAGE_AR[s.key] ?? s.label}` : `Part of this analysis did not finish: ${s.label}`)}
+          </strong>{' '}
+          {s.status === 'partial'
+            ? (ar ? 'اللي موجود جوه الجزء ده مبني على اللي اتقرا فعلًا، والباقي محتاج مصادر أو خطوة زيادة.' : 'What is in that section rests on what was actually read; the rest needs more sources or one more step.')
+            : (ar ? 'ده معناه إن الجزء ده مش موجود في الجولة دي، مش إنه سليم.' : 'That means this part is missing from this run, not that it is fine.')}
         </Alert>))}
       <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
       <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>
