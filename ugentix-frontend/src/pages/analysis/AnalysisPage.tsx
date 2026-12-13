@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState, Tabs, type BadgeTone } from '../../components/ui';
 import { getServiceErrorMessage } from '../../services/applications';
 import { analysisService, type AnalysisDetail, type Dossier, type Progress, type Shot } from '../../services/analyses';
@@ -225,14 +225,15 @@ function Plan({ d }: { d: AnalysisDetail }) {
   const p = d.analysis?.plan;
   const [sel, setSel] = useState(0);
   if (!p || p.status !== 'computed') return <Unavailable what="The optimization plan" why={p?.reason || 'There were no findings or strategy actions to plan.'} />;
-  const all = [p.unconstrained, ...arr(p.scenarios)]; const sc = all[sel];
+  const all = [p.unconstrained, ...arr(p.scenarios)].filter(Boolean); const sc = all[sel] ?? all[0];
+  if (!sc) return <Unavailable what="The optimization plan" why={p.reason || 'The solver stored no scenario for this run.'} />;
   return (
     <div className="an-grid">
-      <Alert tone="info"><strong>{p.objective}</strong> Effort figures are estimates and impact is a 0–1 priority score; neither is measured revenue or conversion. No budget was asked for: scenarios are fractions of the total estimated effort ({p.inputs.total_estimated_hours} h).</Alert>
+      <Alert tone="info"><strong>{p.objective}</strong> Effort figures are estimates and impact is a 0–1 priority score; neither is measured revenue or conversion. No budget was asked for: scenarios are fractions of the total estimated effort ({p.inputs?.total_estimated_hours ?? '—'} h).</Alert>
       <div className="an-toolbar" role="group" aria-label="Scenario">{all.map((s: any, i: number) => <Button key={i} variant={i === sel ? 'primary' : 'secondary'} onClick={() => setSel(i)}>{s.label}</Button>)}</div>
       <Section title={sc.label} note={sc.basis}>
-        <p>Solver: {sc.solver.method} · status <strong>{sc.status}</strong>{sc.solver.proven_optimal ? ' (proven optimal)' : ''} · OR-Tools cross-check: {sc.solver.ortools_cross_check?.ran ? (sc.solver.ortools_cross_check.agrees ? 'agrees' : 'DISAGREES') : 'not run'} · {sc.totals.actions} actions, {sc.totals.hours} h, impact score {sc.totals.impact_score}</p>
-        {sc.notes.map((n: string, i: number) => <Alert key={i} tone="warning">{n}</Alert>)}
+        <p>Solver: {sc.solver?.method ?? 'not recorded'} · status <strong>{sc.status}</strong>{sc.solver?.proven_optimal ? ' (proven optimal)' : ''} · OR-Tools cross-check: {sc.solver?.ortools_cross_check?.ran ? (sc.solver.ortools_cross_check.agrees ? 'agrees' : 'DISAGREES') : 'not run'} · {sc.totals?.actions ?? arr(sc.selected).length} actions, {sc.totals?.hours ?? '—'} h, impact score {sc.totals?.impact_score ?? '—'}</p>
+        {arr(sc.notes).map((n: string, i: number) => <Alert key={i} tone="warning">{n}</Alert>)}
         <h3>Chosen, and why</h3>
         <div className="an-wrap"><table className="an-table"><thead><tr><th>Action</th><th>Type</th><th>Hours (est.)</th><th>Impact score</th><th>Why</th></tr></thead>
           <tbody>{arr(sc.selected).map((a: any) => <tr key={a.id}><td>{a.title}</td><td>{a.kind}</td><td>{a.effort_hours}</td><td>{a.impact}</td><td>{a.why_selected}</td></tr>)}</tbody></table></div>
@@ -389,11 +390,42 @@ const TABS = [['summary', 'Summary'], ['overview', '1. Product'], ['health', '2.
   ['icp', '7. Customers'], ['marketing', '8. Marketing'], ['growth', '9. Growth'], ['plan', '10. Plan'], ['roadmap', '11. Roadmap'], ['retest', '12. Re-test']] as const;
 
 
+/* What each section is for, said in one line before anything else appears. */
+const TAB_LEAD: Record<string, string> = {
+  summary: 'الخلاصة: أهم اللي لقيناه، وأول حاجة تعملها.',
+  overview: 'ده اللي موقعك بيقوله للزائر من غير ما حد يشرحله حاجة.',
+  health: 'صحة الموقع رقم واحد بسيط: كل ما يزيد، الزائر بيلاقي طريقه أسهل.',
+  issues: 'كل حاجة وقفت في طريق الزائر، ومعاها اللي تعمله.',
+  simulation: 'زوار تجريبيين دخلوا موقعك الحقيقي، وده اللي عملوه خطوة بخطوة.',
+  market: 'اللي لقيناه في السوق من مصادر حقيقية، وكل مصدر مفتوح جنبه.',
+  competitors: 'مين اللي بياخد زبونك، وليه بيروحله.',
+  icp: 'مين أكتر واحد ممكن يستفيد من منتجك، ومرتبين بالأولوية.',
+  marketing: 'الكلام اللي تقوله، وفين تقوله، عشان الناس تعرفك.',
+  growth: 'فرص تكبر بيها من غير ما تبدأ من الصفر.',
+  plan: 'أهم الحاجات اللي تصلحها، مرتّبة حسب اللي بيرجّع أكتر بأقل شغل.',
+  roadmap: 'بنعمل إيه الأول، وبنعمل إيه بعد كده، وفي كام ساعة.',
+  retest: 'افحص تاني بعد الإصلاحات، وشوف الفرق بالأرقام.',
+};
+
 const STAGE_AR: Record<string, string> = {
   understand: 'فهم المنتج', test: 'الاختبار في متصفح حقيقي', issues: 'اكتشاف المشاكل', evidence: 'جمع الأدلة',
   market: 'أبحاث السوق', customers: 'تحديد العملاء', marketing: 'خطة التسويق', growth: 'فرص النمو',
   plan: 'حساب الخطة', roadmap: 'خريطة الطريق', report: 'كتابة التقرير', retest: 'إعادة الاختبار',
 };
+
+/**
+ * The technical detail stays available but folded away: the Arabic screen says what the section is for and what it
+ * found, and the raw tables, solver output and model prose open only when someone asks for them.
+ */
+function Behind({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="ux-details an-behind" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{label}</summary>
+      {open && <div className="an-behind__body">{children}</div>}
+    </details>
+  );
+}
 
 /* --------------------------------------------------------------------------------------------- page */
 export function AnalysisPage() {
@@ -403,7 +435,12 @@ export function AnalysisPage() {
   const [prog, setProg] = useState<Progress | null>(null);
   const [detail, setDetail] = useState<AnalysisDetail | null>(null);
   const [error, setError] = useState<string>();
-  const [tab, setTab] = useState<string>('summary');
+  const [params] = useSearchParams();
+  const wantedTab = params.get('tab') ?? 'summary';
+  const [tab, setTabState] = useState<string>(wantedTab);
+  // The tab is read from the URL once, so a home card can land on its own section. Changing tabs after that
+  // stays in memory: rewriting the query string remounted the panel and lost the reader's place.
+  const setTab = (next: string) => setTabState(next);
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ shot: Shot; before?: Shot } | null>(null);
   const load = useCallback(async () => { try { setDetail(await analysisService.get(id)); } catch (e) { setError(getServiceErrorMessage(e)); } }, [id]);
@@ -431,6 +468,25 @@ export function AnalysisPage() {
   const worst = dossiersForStory.slice().sort((x: any, y: any) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3))[0];
   const topSeverity = worst ? (ar ? findingLine(String((worst as any).code ?? (worst as any).category ?? ''), String((worst as any).page_url ?? ''), true) : String(worst.title || '').slice(0, 90)) : '';
   const count = (n: number) => new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US').format(n);
+  const found = detail.issue_count || dossiersForStory.length;
+
+  const tabBody = (
+    <>
+          {tab === 'summary' && <Summary d={detail} go={setTab} onOpen={(s) => setOpen({ shot: s })} />}
+          {tab === 'overview' && <Overview d={detail} />}
+          {tab === 'health' && <Health d={detail} />}
+          {tab === 'issues' && <Issues d={detail} marked={marked} setMarked={setMarked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
+          {tab === 'simulation' && <Simulation d={detail} />}
+          {tab === 'market' && <Market d={detail} />}
+          {tab === 'competitors' && <Competitors d={detail} />}
+          {tab === 'icp' && <Icp d={detail} />}
+          {tab === 'marketing' && <Strategy d={detail} title="Marketing strategy" />}
+          {tab === 'growth' && <Strategy d={detail} title="Growth opportunities" keys={['swot_opportunities', 'seo', 'campaigns', 'go_to_market', 'plan_30', 'plan_60', 'plan_90', 'kpis']} />}
+          {tab === 'plan' && <Plan d={detail} />}
+          {tab === 'roadmap' && <Roadmap d={detail} />}
+          {tab === 'retest' && <Retest d={detail} marked={marked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
+    </>
+  );
 
   return (
     <div className="page">
@@ -442,8 +498,8 @@ export function AnalysisPage() {
           : 'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.'}
       >
         {ar
-          ? <>{count(dossiersForStory.length)} مشكلة على الموقع، {topSeverity ? <>أهمها <b>{topSeverity}</b></> : 'مفيش مشاكل خطيرة'}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
-          : <>{dossiersForStory.length} problem{dossiersForStory.length === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>}
+          ? <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ', وأول واحدة تلاقيها تحت في المشاكل والحلول'}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
+          : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>}
       </Story>
       {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
       {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report').map((s) => (
@@ -453,19 +509,8 @@ export function AnalysisPage() {
         </Alert>))}
       <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
       <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>
-        {tab === 'summary' && <Summary d={detail} go={setTab} onOpen={(s) => setOpen({ shot: s })} />}
-        {tab === 'overview' && <Overview d={detail} />}
-        {tab === 'health' && <Health d={detail} />}
-        {tab === 'issues' && <Issues d={detail} marked={marked} setMarked={setMarked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
-        {tab === 'simulation' && <Simulation d={detail} />}
-        {tab === 'market' && <Market d={detail} />}
-        {tab === 'competitors' && <Competitors d={detail} />}
-        {tab === 'icp' && <Icp d={detail} />}
-        {tab === 'marketing' && <Strategy d={detail} title="Marketing strategy" />}
-        {tab === 'growth' && <Strategy d={detail} title="Growth opportunities" keys={['swot_opportunities', 'seo', 'campaigns', 'go_to_market', 'plan_30', 'plan_60', 'plan_90', 'kpis']} />}
-        {tab === 'plan' && <Plan d={detail} />}
-        {tab === 'roadmap' && <Roadmap d={detail} />}
-        {tab === 'retest' && <Retest d={detail} marked={marked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
+        {ar && <p className="an-lead">{TAB_LEAD[tab] ?? ''}</p>}
+        {ar ? <Behind label="شوف التفاصيل التقنية">{tabBody}</Behind> : tabBody}
       </div>
       {open && <EvidenceViewer shot={open.shot} before={open.before ?? parentShots} onClose={() => setOpen(null)} />}
     </div>

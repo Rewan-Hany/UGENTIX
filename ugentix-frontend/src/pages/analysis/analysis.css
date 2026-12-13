@@ -33,3 +33,18 @@
 .an-why{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-inline-start:3px solid var(--color-success);background:var(--color-bg);border-radius:var(--radius-md);margin:6px 0}
 .an-why__label{font-size:var(--text-xs);font-weight:700;text-transform:uppercase;color:var(--color-success)}
 .an-why .an-thumb{width:160px}
+
+/* One friendly line before a section, then the detail only if someone opens it. */
+.an-lead {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-base);
+  line-height: 1.7;
+  color: #3d4368;
+  background: linear-gradient(135deg, #f6f2ff 0%, #eef8ff 100%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 16px;
+  padding: var(--space-4) var(--space-5);
+}
+.an-behind { border-radius: 16px; background: #fff; border: 1px solid var(--color-border, #e6e6f0); padding: var(--space-3) var(--space-4); }
+.an-behind > summary { cursor: pointer; font-weight: 600; color: var(--color-brand-strong); }
+.an-behind__body { margin-top: var(--space-4); }
