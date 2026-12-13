@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState } from
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { arStep } from '../../i18n/engine';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { findingSentence, planTitle } from '../../i18n/findings';
+import { codeTitle, findingSentence, planTitle } from '../../i18n/findings';
 import { formatDateTime } from '../../lib/format';
 import { issueService } from '../../services/issues';
 import { reportService } from '../../services/reports';
@@ -168,26 +168,54 @@ export function ReportDetailsPage() {
             </p>
           )}
           <ol className="plain-list plan-list">
-            {(plan.items ?? []).map((item) => (
-              <li key={item.id}>
-                <strong>{planTitle(item.id, item.defects?.length ?? 0, ar)}</strong>
-                <div className="settings-note" style={{ margin: '4px 0 0' }}>
-                  {ar
-                    ? `نحو ${item.effort_hours} ساعة عمل · يغطي ${item.defects?.length ?? 0} نتيجة`
-                    : `about ${item.effort_hours} hour${item.effort_hours === 1 ? '' : 's'} of work · covers ${item.defects?.length ?? 0} finding${(item.defects?.length ?? 0) === 1 ? '' : 's'}`}
-                </div>
-                {item.defects && item.defects.length > 0 && (
-                  <details className="ux-details">
-                    <summary>Which findings</summary>
-                    <ul className="plain-list">
-                      {item.defects.map((defect) => (
-                        <li key={defect}><Link className="link" to={`/issues/${defect}`}>{defect}</Link></li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </li>
-            ))}
+            {(plan.items ?? []).map((item) => {
+              const covered = item.defects ?? [];
+              // The step is named by what it changes on the site, in her words, not by the plan's internal grouping.
+              const firstCode = findings.find((f) => f.finding_id === covered[0])?.code ?? '';
+              // Her own sentence for the finding comes first: it names the exact thing to change on her site.
+              const named = (ar ? said[covered[0]]?.what_to_change : '') || (firstCode ? codeTitle(firstCode, ar) : '');
+              const title = named || planTitle(item.id, covered.length, ar);
+              const people = Object.keys(item.segments ?? {}).length;
+              // Older runs stored no reason with a step, so the reason is said from what the step itself carries.
+              const impact = typeof item.impact === 'number' ? item.impact.toFixed(2) : '';
+              const why = ar
+                ? [
+                    covered.length ? `بيغطي ${covered.length} من المشاكل اللي وقفت في الطريق` : '',
+                    people ? `وبيأثر على ${people} من أنواع الزوار` : '',
+                    impact ? `وأثره ${impact} من ١` : '',
+                  ].filter(Boolean).join('، ') + '. عشان كده جاي في الترتيب ده.'
+                : [
+                    covered.length ? `covers ${covered.length} finding${covered.length === 1 ? '' : 's'}` : '',
+                    people ? `affects ${people} kind${people === 1 ? '' : 's'} of visitor` : '',
+                    impact ? `impact ${impact} of 1` : '',
+                  ].filter(Boolean).join(', ') + '. That is why it sits here in the order.';
+              return (
+                <li key={item.id}>
+                  <strong>{title}</strong>
+                  <div className="settings-note" style={{ margin: '4px 0 0' }}>
+                    {ar
+                      ? `نحو ${item.effort_hours} ساعة عمل. ${why}`
+                      : `about ${item.effort_hours} hour${item.effort_hours === 1 ? '' : 's'} of work. ${why}`}
+                  </div>
+                  {covered.length > 0 && (
+                    <details className="ux-details">
+                      <summary>{ar ? 'المشاكل اللي بيغطيها' : 'Which findings'}</summary>
+                      <ul className="plain-list">
+                        {covered.map((defect) => (
+                          <li key={defect}>
+                            <Link className="link" to={`/issues/${defect}`}>
+                              {ar
+                                ? (said[defect]?.title || codeTitle(findings.find((f) => f.finding_id === defect)?.code ?? '', true) || 'مشكلة في الصفحة')
+                                : (findings.find((f) => f.finding_id === defect)?.code ?? 'a finding')}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           {plan.text && !ar && (
             <details className="ux-details">
