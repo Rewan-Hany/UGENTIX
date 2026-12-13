@@ -33,7 +33,7 @@ from .analyses import _app_for, _detail, _issues
 router = APIRouter(prefix="/api", tags=["analyses"])
 log = logging.getLogger("ugentix")
 
-SECTION_KEYS = ("overview", "customers", "findings", "plan", "marketing", "retest")
+SECTION_KEYS = ("overview", "customers", "findings", "plan", "marketing", "retest", "market", "competitors")
 
 SECTION_TITLES = {
     "overview": "منتجك",
@@ -42,6 +42,8 @@ SECTION_TITLES = {
     "plan": "خطة الإصلاح",
     "marketing": "خطة التسويق",
     "retest": "إعادة الاختبار",
+    "market": "السوق",
+    "competitors": "المنافسون",
 }
 
 #: What a defect code means to a person, in Arabic. Used by the composed fallback and as a hint to the model.
@@ -138,6 +140,14 @@ def _digest(detail: dict) -> dict:
                  "total_hours": (plan.get("inputs") or {}).get("total_estimated_hours"),
                  "scenario": sc.get("label")},
         "retest": bool(detail.get("is_retest")),
+        "market": {
+            "sources": len(a.get("evidence") or []),
+            "topics": [str(t.get("label") if isinstance(t, dict) else t)[:80]
+                       for t in (((a.get("market") or {}).get("topics")) or [])[:4]],
+            "limitations": [str(x)[:120] for x in (((a.get("market") or {}).get("limitations")) or [])[:2]],
+        },
+        "competitors": [str((c or {}).get("name") or (c or {}).get("label") or "")[:60]
+                        for c in (((a.get("market") or {}).get("competitors")) or [])[:4] if c],
         "has_market": bool((a.get("evidence") or [])),
     }
 
@@ -160,6 +170,8 @@ USER_TEMPLATE = """دي نتيجة فحص موقع: {digest}
 - plan: إيه اللي تعمله الأول، وكام وقت تقريبًا، وليه الترتيب ده.
 - marketing: الكلام اللي تقوله، وفين تقوله، عشان الناس تعرف المنتج.
 - retest: إزاي تعرف إن الوضع اتحسن بعد الإصلاح.
+- market: اللي السوق بيقوله، من المصادر اللي اتقرت، وإيه اللي لسه محتاج تتأكد منه.
+- competitors: مين اللي بياخد زبونك، وإيه اللي بيميزه، من غير ما تذكر أسماء أجنبية كتير.
 
 الشكل المطلوب بالظبط:
 {{"sections":[{{"key":"overview","title":"...","intro":"...","points":["...","..."]}}]}}"""
@@ -285,6 +297,38 @@ def _composed(detail: dict) -> dict:
         "points": ["افتح التفاصيل التقنية تحت لو عايز تشوف مصادر كل جملة." if rows else
                    "شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."],
     })
+
+    mk = a.get("market") or {}
+    sources = len(a.get("evidence") or [])
+    if sources:
+        sections.append({
+            "key": "market", "title": SECTION_TITLES["market"],
+            "intro": f"قرينا {_num(sources)} مصدر عن سوقك، وكل مصدر مفتوح جنبه في التفاصيل التقنية.",
+            "points": [f"{str(t.get('label') if isinstance(t, dict) else t)[:120]}."
+                       for t in ((mk.get("topics") or [])[:3]) if str(t)] +
+                      ["اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة."],
+        })
+    else:
+        sections.append({
+            "key": "market", "title": SECTION_TITLES["market"],
+            "intro": "الجولة دي ما قرأتش مصادر عن السوق.",
+            "points": ["أبحاث السوق بتشتغل لما تكون مصادر البحث متاحة، وشغّل الجولة تاني عشان تتقرا."],
+        })
+
+    comps = [c for c in ((mk.get("competitors") or [])) if c]
+    if comps:
+        sections.append({
+            "key": "competitors", "title": SECTION_TITLES["competitors"],
+            "intro": f"لقينا {_num(len(comps))} منافس في المصادر اللي اتقرت، وكل واحد جنبه مصدره.",
+            "points": ["المنافس اللي بياخد زبونك هو اللي بيحل نفس المشكلة بطريقة أسهل، مش اللي شكله أحلى.",
+                       "افتح التفاصيل التقنية تحت عشان تشوف أسماء المنافسين ومصادر كل واحد."],
+        })
+    else:
+        sections.append({
+            "key": "competitors", "title": SECTION_TITLES["competitors"],
+            "intro": "ما لقيناش منافسين في المصادر اللي اتقرت، ومش هنخترع أسماء.",
+            "points": ["لو تعرف مين بتنافس، اكتبه في وصف منتجك، والجولة الجاية هتجيب أخباره من السوق."],
+        })
 
     sections.append({
         "key": "retest", "title": SECTION_TITLES["retest"],

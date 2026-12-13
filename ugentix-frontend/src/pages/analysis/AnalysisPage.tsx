@@ -415,6 +415,7 @@ const TAB_SECTION: Record<string, string> = {
   summary: 'overview', overview: 'overview', health: 'overview',
   issues: 'findings', icp: 'customers', simulation: 'customers',
   plan: 'plan', roadmap: 'plan', marketing: 'marketing', growth: 'marketing', retest: 'retest',
+  market: 'market', competitors: 'competitors',
 };
 
 const STAGE_AR: Record<string, string> = {
