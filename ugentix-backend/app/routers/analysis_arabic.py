@@ -84,6 +84,11 @@ def _ar_digits(text: str) -> str:
     return text.translate(_DIGITS)
 
 
+def _hours(n: float) -> str:
+    """Hours the way a person writes them: 8, not 8.0."""
+    return _num(int(n)) if float(n) == int(float(n)) else _num(round(float(n), 1))
+
+
 def _num(n: int | float | None) -> str:
     return "—" if n is None else _ar_digits(str(n))
 
@@ -160,6 +165,36 @@ USER_TEMPLATE = """دي نتيجة فحص موقع: {digest}
 {{"sections":[{{"key":"overview","title":"...","intro":"...","points":["...","..."]}}]}}"""
 
 
+#: The kinds of work a plan step can be, in the reader's words. The stored step id carries the kind, never the title.
+ACTION_KINDS = {
+    "fix-functional": "إصلاح المشاكل الوظيفية اللي وقفت الزائر",
+    "fix-accessibility": "إصلاح مشاكل الوصول اللي بتمنع ناس تقرا وتستخدم الموقع",
+    "fix-navigation": "تظبيط التنقل عشان الزائر يلاقي طريقه",
+    "fix-performance": "تسريع الصفحات اللي الزائر بيستنى فيها",
+    "fix-security": "تأمين الملفات اللي المتصفح بيحجبها",
+}
+
+
+def _total_hours(rows) -> float:
+    """The estimated hours of a plan, counted the way a reader adds them up: bad values are skipped, never guessed."""
+    total = 0.0
+    for row in rows or []:
+        try:
+            total += float((row or {}).get("effort_hours") or 0)
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return total
+
+
+def _action_kind(step: dict) -> str:
+    """What kind of work a plan step is, said in Arabic: the stored title is English and stays off this page."""
+    raw = str(step.get("id") or "")
+    for prefix, words in ACTION_KINDS.items():
+        if raw.startswith(prefix):
+            return words
+    return "إصلاح مجموعة من المشاكل اللي اتلاقت"
+
+
 def _composed(detail: dict) -> dict:
     """The same sections from counts and codes, for when there is no model to ask."""
     a = detail.get("analysis") or {}
@@ -214,12 +249,26 @@ def _composed(detail: dict) -> dict:
     sc = plan.get("unconstrained") or {}
     selected = sc.get("selected") or []
     if selected:
-        hours = sum(float(x.get("effort_hours") or 0) for x in selected)
+        hours = _total_hours(selected)
+        steps = []
+        for x in selected[:3]:
+            covered = len(x.get("defects") or [])
+            kind = _action_kind(x)
+            step_hours = _hours(float(x.get("effort_hours") or 0))
+            weight = ""
+            try:
+                impact = float(x.get("impact"))
+                weight = f"، وأهميته {_num(round(impact * 10) / 10)} من ١"
+            except (TypeError, ValueError):
+                pass
+            covered_txt = f"، وبيغطي {_num(covered)} من المشاكل اللي لقيناها" if covered else ""
+            steps.append(f"{kind}{covered_txt}{weight}، وحوالي {step_hours} ساعة.")
         sections.append({
             "key": "plan", "title": SECTION_TITLES["plan"],
-            "intro": f"الخطة فيها {_num(len(selected))} خطوة، ومجموع الوقت التقديري حوالي {_num(round(hours, 1))} ساعة.",
-            "points": [f"ابدأ بـ: {x.get('title')}." for x in selected[:3]] +
-                      ["الوقت تقديري، والترتيب مبني على اللي بيرجّع أكتر بأقل شغل."],
+            "intro": (f"الخطة فيها {_num(len(selected))} "
+                      f"{'خطوات' if 3 <= len(selected) <= 10 else 'خطوة'}، "
+                      f"ومجموع الوقت التقديري حوالي {_hours(hours)} ساعة."),
+            "points": steps + ["الوقت تقديري، والترتيب مبني على اللي بيرجّع أكتر بأقل شغل."],
         })
     else:
         sections.append({"key": "plan", "title": SECTION_TITLES["plan"],

@@ -227,6 +227,60 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
     strategy = intel.get("strategy") or {}
     plan = intel.get("plan") or {}
     graph = intel.get("graph") or {}
+    # Older runs stored their plan under the report summary rather than the intelligence bundle. The steps are real
+    # either way, so the screen reads them from where they are instead of reporting a plan that does not exist.
+    ip = summary.get("improvement_plan") or {}
+    if not plan.get("selected") and (ip.get("items") or []):
+        items = ip.get("items") or []
+        solved = ip.get("plan") or {}
+        plan = {
+            "status": "computed",
+            "objective": "Fix what hurts the visitor most, inside the time budget.",
+            "inputs": {"total_estimated_hours": ip.get("budget_hours")},
+            "constraints": {"budget_hours": ip.get("budget_hours"), "budget_cost": ip.get("budget_cost")},
+            "unconstrained": {
+                "label": "The whole plan",
+                "basis": f"{ip.get('findings_covered', 0)} of {ip.get('findings_total', 0)} findings covered",
+                "status": "optimal" if solved.get("proven_optimal") else "solved",
+                "solver": {"method": solved.get("method") or "exact search",
+                           "proven_optimal": bool(solved.get("proven_optimal"))},
+                "totals": {"actions": len(items), "hours": solved.get("effort_hours"),
+                           "impact_score": solved.get("impact")},
+                "selected": [{"id": i.get("id"), "title": i.get("title"), "kind": "fix",
+                              "effort_hours": i.get("effort_hours"), "impact": i.get("impact"),
+                              "why_selected": f"covers {len(i.get('defects') or [])} finding(s)"} for i in items],
+                "postponed": [],
+                "notes": solved.get("notes") or [],
+            },
+            "scenarios": [],
+            "assumptions": [],
+            "limitations": [],
+            "sensitivity": ip.get("sensitivity"),
+        }
+    if plan.get("selected") and not plan.get("unconstrained"):
+        # The first shape of the stored plan kept its rows at the top level. They are the same rows; the screen
+        # reads them from one place, so they are moved there rather than shown as an empty plan.
+        plan = dict(plan)
+        rows = []
+        for row in plan["selected"]:
+            row = dict(row)
+            title = str(row.get("title") or row.get("finding_id") or "a fix")
+            if "_" in title and " " not in title:
+                # A defect code is not a title: the screen says what to fix, not what the detector called it.
+                title = title.replace("_", " ")
+            row["title"] = title
+            rows.append(row)
+        plan["selected"] = rows
+        plan["unconstrained"] = {
+            "label": plan.get("label") or "The whole plan",
+            "basis": plan.get("basis") or "",
+            "status": plan.get("status") or "solved",
+            "solver": plan.get("solver") or {"method": "exact search"},
+            "totals": plan.get("totals") or {"actions": len(plan["selected"])},
+            "selected": plan["selected"],
+            "postponed": plan.get("left_out") or plan.get("postponed") or [],
+            "notes": plan.get("notes") or [],
+        }
     segments = market.get("segments") or []
     evidence = market.get("evidence") or []
 
@@ -256,7 +310,10 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
         "strategy": strategy,
         "plan": {"status": plan.get("status"), "roadmap": roadmap, "totals": plan.get("totals"),
                  "constraints": plan.get("constraints"), "sensitivity": plan.get("sensitivity"),
-                 "alternatives": plan.get("alternatives"), "market_effect": plan.get("market_effect")},
+                 "alternatives": plan.get("alternatives"), "market_effect": plan.get("market_effect"),
+                 "objective": plan.get("objective"), "inputs": plan.get("inputs"),
+                 "assumptions": plan.get("assumptions") or [], "limitations": plan.get("limitations") or [],
+                 "unconstrained": plan.get("unconstrained"), "scenarios": plan.get("scenarios") or []},
         "graph": graph,
         "completeness": {"status": "partial" if summary.get("incomplete") else "complete",
                          "missing": [n for n in (summary.get("notes") or []) if "could not" in str(n).lower()][:5]},
