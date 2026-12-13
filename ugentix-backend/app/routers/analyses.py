@@ -116,8 +116,17 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
                          detail_ar=f"{shots} صورة محفوظة" if shots else "ما اتاخدتش صورة في الجولة دي"))
     market_done = market.get("status") == "computed"
     provider_ready = _search_provider_ready() if not market_done else True
+    market_notes = " ".join(str(n) for n in (market.get("notes") or [])).lower()
+    quota_hit = any(word in market_notes for word in ("quota", "resource_exhausted", "exceeded your current"))
     if market_done:
         market_hint = market_hint_ar = ""
+    elif quota_hit:
+        # The key is set up and the search ran, but the free allowance for web search is spent: say that, and when
+        # it comes back, instead of asking her to configure something she already configured.
+        market_hint = ("The search key is set up, but its free web-search allowance is used up for now. "
+                       "It comes back on its own; run the market search again then.")
+        market_hint_ar = ("مفتاح البحث متظبط، بس الحد المجاني للبحث على الويب خلص دلوقتي. "
+                          "بيرجع لوحده، وجرّبي البحث تاني بعد ما يرجع.")
     elif provider_ready:
         market_hint = "A search provider is set up, but this run's search returned too few sources. Run the market search again from its tab."
         market_hint_ar = "البحث مضبوط على مفتاحك، بس الجولة دي رجّعت مصادر قليلة. جرّبي البحث تاني من تاب أبحاث السوق."
