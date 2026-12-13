@@ -135,6 +135,8 @@ class RealEngine:
         check_url(target, self.allow_private)  # raises UnsafeTarget -> backend marks the simulation as failed
         settings = sanitize_settings({**DEFAULT_SETTINGS, **(config.get("simulation_settings") or {})})
         llm = LLMClient(self.llm_config or LLMConfig.from_env())
+        # Answers for this site are kept, so a second run against it does not pay for what is already known.
+        llm.set_site(target)
         if llm.cfg.mode == "require" and not llm.cfg.ready:
             raise RuntimeError(f"LLM_MODE=require but no model is configured. {llm.cfg.reason()}")
         analyzer = LLMAnalyzer(llm)

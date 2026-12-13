@@ -351,3 +351,32 @@ class EngineProvidersEndpointTests(unittest.TestCase):
 
     def test_the_reset_endpoint_closes_the_circuits(self):
         self.assertEqual(self.client.post("/api/engine/providers/reset").status_code, 204)
+
+class DiskCacheTests(unittest.TestCase):
+    def test_a_second_run_against_the_same_site_does_not_pay_for_the_same_prompt(self):
+        import os, tempfile
+        from ai_engine.llm.client import LLMClient
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["UGENTIX_LLM_CACHE_DIR"] = tmp
+            try:
+                first = stub_client(replace(STUB_CONFIG, max_calls=5))
+                first.set_site("https://www.example.com/")
+                system, user = decide_messages("ExplorerAgent", persona_for("ExplorerAgent"), {"elements": []})
+                answer = first.complete(system, user)
+                self.assertEqual(first.calls, 1)
+
+                # A brand-new client, as a second run would have: same site, same prompt, no memory of the first.
+                second = stub_client(replace(STUB_CONFIG, max_calls=5))
+                second.set_site("https://www.example.com/")
+                again = second.complete(system, user)
+                self.assertEqual(again.text, answer.text)
+                self.assertEqual(second.calls, 0)
+                self.assertEqual(second.disk_cache_hits, 1)
+
+                # A different site must not reuse it: the answer belongs to the site it was written for.
+                other = stub_client(replace(STUB_CONFIG, max_calls=5))
+                other.set_site("https://another.example.org/")
+                other.complete(system, user)
+                self.assertEqual(other.calls, 1)
+            finally:
+                os.environ.pop("UGENTIX_LLM_CACHE_DIR", None)

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .errors import LLMError, ProviderError
 from .jsonutil import parse_json_object
@@ -241,7 +242,14 @@ class LLMClient:
         self.by_purpose: dict[str, int] = {}
         self._cache: dict[str, str] = {}
         self.cache_hits = 0
+        self.disk_cache_hits = 0
         self.cache_enabled = True
+        # What the same site already taught this machine: a second run against a site must not pay again for an
+        # answer that has not changed. Kept on disk, keyed by the site and the exact prompt.
+        import os as _os
+        self.site = ""
+        self.cache_dir = Path(_os.environ.get("UGENTIX_LLM_CACHE_DIR") or ".ugentix-cache")
+        self.disk_cache_enabled = _os.environ.get("UGENTIX_LLM_DISK_CACHE", "1") not in ("0", "false", "no")
         self._manager = manager if manager is not None else self._build_manager(registry)
 
     def _build_manager(self, registry: HealthRegistry | None) -> ProviderManager:
@@ -274,6 +282,7 @@ class LLMClient:
             "calls": self.calls,
             "attempts": self.attempts,
             "cached": self.cache_hits,
+            "cached_from_disk": self.disk_cache_hits,
             "by_purpose": dict(self.by_purpose),
             "failures": self.failures,
             "fallback_steps": self.fallback_steps,
@@ -299,6 +308,41 @@ class LLMClient:
             "cost": snapshot["cost"],
         }
 
+    def set_site(self, url: str) -> None:
+        """Name the site this run is about, so its answers can be found again on the next run."""
+        import re as _re
+        host = str(url or "").split("//")[-1].split("/")[0].lower()
+        self.site = _re.sub(r"[^a-z0-9._-]+", "-", host)[:80]
+
+    def _disk_path(self, key: str):
+        if not (self.disk_cache_enabled and self.site and key):
+            return None
+        return self.cache_dir / self.site / f"{key}.json"
+
+    def _disk_get(self, key: str) -> str | None:
+        path = self._disk_path(key)
+        if path is None or not path.is_file():
+            return None
+        try:
+            import json as _json
+            row = _json.loads(path.read_text(encoding="utf-8"))
+            return row.get("text") or None
+        except Exception:  # noqa: BLE001 - a damaged cache file is a miss, never an error
+            return None
+
+    def _disk_put(self, key: str, text: str, model: str) -> None:
+        path = self._disk_path(key)
+        if path is None or not text:
+            return
+        try:
+            import json as _json
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(_json.dumps({"text": text, "model": model, "site": self.site,
+                                         "saved_at": __import__("datetime").datetime.utcnow().isoformat() + "Z"},
+                                        ensure_ascii=False), encoding="utf-8")
+        except Exception:  # noqa: BLE001 - a cache that cannot be written must not fail a run
+            pass
+
     # --- what a run spends -------------------------------------------------------------------------------
     def _note(self, purpose: str) -> None:
         """Count one logical call under the stage that asked for it, so a run can say where its calls went."""
@@ -315,6 +359,11 @@ class LLMClient:
             import hashlib
             key = hashlib.sha256(f"{model or self.cfg.model}\x00{system}\x00{user}\x00{max_tokens}".encode()).hexdigest()
             hit = self._cache.get(key)
+            if hit is None:
+                hit = self._disk_get(key)
+                if hit is not None:
+                    self._cache[key] = hit
+                    self.disk_cache_hits += 1
             if hit is not None:
                 self.cache_hits += 1
                 self._note(purpose)
@@ -341,6 +390,7 @@ class LLMClient:
         self.completion_tokens += response.usage.completion_tokens
         if key is not None:
             self._cache[key] = response.text
+            self._disk_put(key, response.text, response.model)
         return LLMResult(text=response.text, provider=response.provider, model=response.model,
                          prompt_tokens=response.usage.prompt_tokens,
                          completion_tokens=response.usage.completion_tokens,
