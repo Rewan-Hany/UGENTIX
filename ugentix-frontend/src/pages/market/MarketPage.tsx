@@ -1,11 +1,12 @@
 import { useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Card, EmptyState, LoadingState, type BadgeTone } from '../../components/ui';
+import { Alert, Badge, Card, EmptyState, LoadingState, type BadgeTone, Story} from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { formatDateTime } from '../../lib/format';
 import { applicationService, getServiceErrorMessage } from '../../services/applications';
 import { marketService } from '../../services/market/marketService';
 import '../../components/applications/applications.css';
 import './market.css';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const TIER_TONE: Record<string, BadgeTone> = {
   primary: 'success',
@@ -30,6 +31,8 @@ function ReportText({ markdown }: { markdown: string }) {
 }
 
 export function MarketPage() {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const [params] = useSearchParams();
   const apps = useAsyncData(() => applicationService.listApplications(), []);
   const selectedId = params.get('application') || apps.data?.[0]?.application_id || '';
@@ -46,6 +49,13 @@ export function MarketPage() {
         </div>
         {apps.data && apps.data.length > 1 && <label className="field"><span className="field__label">Application</span><select className="input" value={selectedId} onChange={(e) => window.location.assign(`/market?application=${encodeURIComponent(e.target.value)}`)}>{apps.data.map((a) => <option key={a.application_id} value={a.application_id}>{a.application_name}</option>)}</select></label>}
       </div>
+      <Story
+        note={ar
+          ? 'كل رقم ومصدر هنا جاي من الفحص اللي اتعمل على المتجر أو من صفحة اتقرت فعلًا. اللي ما اتقراش ما بيتقالش.'
+          : 'Every number and source here comes from the audit of this store or from a page that was actually read. What was not read is not claimed.'}
+      >
+        {ar ? 'إيه اللي الفحص لاقاه في المتجر ده، وإيه اللي السوق بيقوله عنه، بمصدر ورا كل كلام.' : 'What the audit found on this store, and what the market says about it, with a source behind every claim.'}
+      </Story>
       {apps.loading && <LoadingState label="Loading applications…" />}
       {apps.error != null && <Alert tone="warning">Could not load your applications. Refresh and try again.</Alert>}
       {!selectedId && !apps.loading && <EmptyState title="No application to analyse yet" description="Add a store and run a test first. Its audit findings and sourced market research will appear here." />}

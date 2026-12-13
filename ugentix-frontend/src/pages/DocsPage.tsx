@@ -12,7 +12,7 @@ export function DocsPage() {
       <PageHero
         badge="Documentation"
         title="UGENTIX Docs"
-        description="How UGENTIX is planned to work. UGENTIX is in the planning and design phase, so these docs describe planned features."
+        description="How UGENTIX works today: what a run does, what each screen shows, and what the numbers mean."
       />
       <div className="container docs-layout">
         <DocsNav items={NAV_ITEMS} />

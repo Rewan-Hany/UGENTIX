@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
+import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Story} from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { reportService } from '../../services/reports';
@@ -56,6 +56,13 @@ export function EvaluationPage() {
         </div>
       </div>
 
+      <Story
+        note={ar
+          ? 'المقارنة بتتم على نفس الجولة، فالفروق اللي بتشوفها جاية من طريقة القراءة مش من بيانات مختلفة.'
+          : 'The comparison runs over the same single run, so the differences you see come from how it is read, not from different data.'}
+      >
+        {ar ? 'نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم وأبحاث السوق بيفرقوا فعلاً في إيه.' : 'One run read three ways, so you can see what the graph and the market research actually add.'}
+      </Story>
       {bundle.loading && !data && <LoadingState label={ar ? 'جارٍ الحساب…' : 'Computing the comparison…'} />}
       {bundle.error != null && <ErrorState title="Evaluation unavailable" message={errorText(bundle.error)} onRetry={bundle.reload} />}
 

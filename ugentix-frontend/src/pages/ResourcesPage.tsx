@@ -12,7 +12,7 @@ export function ResourcesPage() {
       <PageHero
         badge="Resources"
         title="Learn about UGENTIX"
-        description="Documentation, a getting started guide and answers to common questions. Some resources are still planned and are labelled."
+        description="Documentation, a getting started guide and answers to common questions. Anything not written yet says so."
       >
         <nav className="chip-nav" aria-label="On this page">
           <a href="#overview">All resources</a>

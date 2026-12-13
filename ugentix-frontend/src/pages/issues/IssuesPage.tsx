@@ -1,12 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SeverityBadge } from '../../components/applications/StatusBadges';
 import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Select } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
-import { findingSentence } from '../../i18n/findings';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { issueService } from '../../services/issues';
-import { severityWord, typeWord, count } from '../../i18n/words';
+import { severityWord, typeWord, count, findingLine } from '../../i18n/words';
 import { formatDateTime } from '../../lib/format';
 import { errorText } from '../../services/simulations';
 import '../../components/applications/applications.css';
@@ -15,6 +14,18 @@ import '../../components/simulations/simulations.css';
 const SEVERITY = [{ value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }];
 const ORDER = { high: 0, medium: 1, low: 2 } as const;
 const label = (t: string) => t.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+
+/** The engine's own English wording, kept for whoever wants it, but not on screen until they ask. */
+function OriginalWording({ text, ar }: { text: string; ar: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="ux-details" style={{ marginTop: 4 }} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary style={{ fontSize: 'var(--text-xs)' }}>{ar ? 'النص الأصلي' : 'Original wording'}</summary>
+      {open && <p className="settings-note" style={{ margin: 0 }}>{text}</p>}
+    </details>
+  );
+}
 
 export function IssuesPage() {
   const { language } = useLanguage();
@@ -47,6 +58,16 @@ export function IssuesPage() {
       .sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || b.detected_at.localeCompare(a.detected_at));
   }, [data, f.q, f.severity, f.type, f.application, f.simulation, f.agent]);
   const filtering = Object.values(f).some(Boolean);
+  // One problem is one row: the same defect on the same page is grouped, with how often it was seen.
+  const grouped = useMemo(() => {
+    const map = new Map<string, { row: (typeof visible)[number]; count: number }>();
+    for (const i of visible) {
+      const key = `${i.code || i.issue_type}|${i.page_url}`;
+      const hit = map.get(key);
+      if (hit) hit.count += 1; else map.set(key, { row: i, count: 1 });
+    }
+    return [...map.values()];
+  }, [visible]);
 
   return (
     <div className="page">
@@ -72,8 +93,8 @@ export function IssuesPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <p className="filters__count" role="status" style={{ margin: 0 }}>
               {ar
-                ? <>شايف {count(visible.length, true)} من {count(data.length, true)} مشكلة، مرتبة بالأخطر الأول.</>
-                : <>Showing {count(visible.length, false)} of {count(data.length, false)} problems, most serious first.</>}
+                ? <>{count(grouped.length, true)} مشكلة مختلفة من {count(visible.length, true)} مرة اتشافت، مرتبة بالأخطر الأول.</>
+                : <>{count(grouped.length, false)} distinct problem{grouped.length === 1 ? '' : 's'} seen {count(visible.length, false)} time{visible.length === 1 ? '' : 's'}, most serious first.</>}
             </p>
             <Button variant="secondary" size="sm" disabled={!filtering} onClick={() => setParams({}, { replace: true })}>Clear filters</Button>
           </div>
@@ -86,10 +107,14 @@ export function IssuesPage() {
                   <caption className="sr-only">Issues</caption>
                   <thead><tr><th scope="col">{ar ? 'المشكلة' : 'What went wrong'}</th><th scope="col">{ar ? 'النوع' : 'Kind'}</th><th scope="col">{ar ? 'الخطورة' : 'How bad'}</th><th scope="col">{ar ? 'الصفحة' : 'Page'}</th><th scope="col">{ar ? 'مين قابلها' : 'Who hit it'}</th></tr></thead>
                   <tbody>
-                    {visible.map((i) => (
+                    {grouped.map(({ row: i, count: times }) => (
                       <tr key={i.issue_id}>
                         <th scope="row" style={{ minWidth: 260, fontWeight: 600 }}>
-                          <Link className="link" to={`/issues/${i.issue_id}`}>{ar ? findingSentence(i.code ?? '', i.params, true, i.description) : i.description}</Link>
+                          <Link className="link" to={`/issues/${i.issue_id}`}>
+                            {ar ? findingLine(i.code ?? i.issue_type, i.page_url, true) : (i.description || findingLine(i.code ?? i.issue_type, i.page_url, false))}
+                          </Link>
+                          {times > 1 && <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{ar ? ` · اتشافت ${count(times, true)} مرة` : ` · seen ${count(times, false)} times`}</span>}
+                          <OriginalWording text={i.description} ar={ar} />
                         </th>
                         <td>{typeWord(i.issue_type, ar)}</td>
                         <td><SeverityBadge severity={i.severity} label={severityWord(i.severity, ar)} /></td>

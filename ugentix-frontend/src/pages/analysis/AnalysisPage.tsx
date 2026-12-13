@@ -7,6 +7,7 @@ import { analysisService, type AnalysisDetail, type Dossier, type Progress, type
 import { EvidenceViewer, Thumb } from './EvidenceViewer';
 import './analysis.css';
 import { findingSentence } from '../../i18n/findings';
+import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { Story } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
@@ -294,6 +295,18 @@ function Retest({ d, marked, onOpen }: { d: AnalysisDetail; marked: Set<string>;
 const toShot = (x: { url: string; label?: string; page_url?: string }): Shot => { const m = x.url.match(/\/api\/issues\/([^/]+)\/evidence\/(.+)$/); return { issue_id: m?.[1] ?? '', file: m?.[2] ?? '', label: x.label, page_url: x.page_url }; };
 
 
+
+/** The engine's English wording, mounted only when the reader asks for it. */
+function OriginalWording({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="ux-details" style={{ marginTop: 4 }} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary style={{ fontSize: 'var(--text-xs)' }}>النص الأصلي بالإنجليزي</summary>
+      {open && <p className="settings-note" style={{ margin: 0 }}>{text}</p>}
+    </details>
+  );
+}
+
 /* --------------------------------------------------------------------------------------------- summary */
 const sevRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
 function Why({ children }: { children: ReactNode }) { return <div className="an-why"><span className="an-why__label">Evidence</span>{children}</div>; }
@@ -321,7 +334,8 @@ function Summary({ d, go, onOpen }: { d: AnalysisDetail; go: (t: string) => void
       <Section title="1. What is wrong with the product?">
         {dossiers.length === 0 ? <p>No problems were detected by the automated checks.</p> : dossiers.slice(0, 3).map((f) => (
           <div key={f.finding_id} className="an-answer">
-            <p><Sev s={f.severity} /> <strong>{f.title}</strong> — {findingSentence((f as any).code ?? '', (f as any).params, ar, f.explanation)}</p>
+            <p><Sev s={f.severity} /> <strong>{ar ? findingLine((f as any).code ?? f.category ?? '', f.page_url, true, '') : f.title}</strong>{ar ? null : <> — {f.explanation}</>}</p>
+            {ar && <OriginalWording text={f.explanation} />}
             <Why>
               {f.screenshots[0] ? <Thumb shot={f.screenshots[0]} onOpen={() => onOpen(f.screenshots[0])} /> : <span className="an-muted">{f.screenshot_note || 'No screenshot (non-visual issue).'}</span>}
               <span className="an-muted">Page: {f.page_url}. {f.reproduction?.status === 'reproduced' ? 'Seen again in a fresh browser.' : ''}</span>

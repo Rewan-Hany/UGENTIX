@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, ErrorState, LoadingState, type BadgeTone } from '../../components/ui';
+import { Alert, Badge, Button, Card, ErrorState, LoadingState, type BadgeTone, Story} from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { engineService, type ProviderRow } from '../../services/engine/engineService';
@@ -140,6 +140,13 @@ export function ProvidersPage() {
         </div>
         <Button variant="secondary" onClick={reset} disabled={loading}>Reset provider health</Button>
       </div>
+      <Story
+        note={ar
+          ? 'لو واحد منهم وقف، التاني بيكمل مكانه والجولة بتكمل من نفس النقطة. لو الاتنين وقفوا، الجولة بتقول كده وبتوقف.'
+          : 'If one stops answering, the other takes the call and the run continues from the same point. If both stop, the run says so and stops.'}
+      >
+        {ar ? 'الموديلين اللي بيشغلوا الاختبارات، وحالتهم دلوقتي.' : 'The two models that run the tests, and how they are doing right now.'}
+      </Story>
       {loading && <LoadingState label={ar ? 'جارٍ قراءة حالة المزوّدين…' : 'Reading provider state…'} />}
       {error != null && <ErrorState message={ar ? 'لا يمكن قراءة حالة المزوّدين. تأكد أن الخادم يعمل.' : 'Cannot read the provider state. Check that the backend is running.'} onRetry={reload} />}
       {data && (

@@ -13,7 +13,7 @@ export function ProductPage() {
       <PageHero
         badge="Product"
         title="Simulate real users. Find real problems."
-        description="UGENTIX is a planned AI-powered platform that sends specialized virtual users through your web application and turns what they find into structured feedback."
+        description="UGENTIX opens your product in a real browser with four simulated visitors, then turns what got in their way into findings with screenshots, market context and a plan."
         actions={<><Button to="/signup" size="lg">Get Started</Button><Button to="/use-cases" size="lg" variant="secondary">See Use Cases</Button></>}
       >
         <nav className="chip-nav" aria-label="On this page">
@@ -54,16 +54,16 @@ export function ProductPage() {
       <section className="section anchor-target" id="capabilities" aria-labelledby="cap-title">
         <div className="container">
           <div className="section__head">
-            <Badge tone="info">Planned capabilities</Badge>
-            <h2 id="cap-title" style={{ marginTop: 'var(--space-3)' }}>What UGENTIX is designed to do</h2>
-            <p>These capabilities are planned for the first version. They are not implemented yet.</p>
+            <Badge tone="info">What it does today</Badge>
+            <h2 id="cap-title" style={{ marginTop: 'var(--space-3)' }}>What UGENTIX actually does</h2>
+            <p>Each of these runs today, on a real site, and leaves its evidence behind.</p>
           </div>
           <div className="capability-grid">
             {CAPABILITIES.map((c) => (
               <Card key={c.id} className="capability" id={c.id}>
                 <div className="capability__top">
                   <span className="icon-chip"><Icon name={c.icon} /></span>
-                  <Badge tone="warning">Planned</Badge>
+                  <Badge tone="success">Working</Badge>
                 </div>
                 <h3>{c.title}</h3>
                 <p>{c.description}</p>

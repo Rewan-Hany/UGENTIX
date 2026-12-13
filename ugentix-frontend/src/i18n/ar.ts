@@ -1585,3 +1585,25 @@ Object.assign(AR_TEXT, {
   "Start now": "ابدأ الآن",
   "See the product": "شاهد المنتج",
 });
+
+Object.assign(AR_TEXT, {
+  "UGENTIX opens your product in a real browser with four simulated visitors, then turns what got in their way into findings with screenshots, market context and a plan.": "UGENTIX بيفتح منتجك في متصفح حقيقي مع أربع زوار محاكيين، وبيحوّل كل حاجة وقفت في طريقهم لمشاكل بصورها، مع سياق السوق وخطة.",
+  "What it does today": "بيعمل إيه دلوقتي",
+  "What UGENTIX actually does": "UGENTIX بيعمل إيه فعلاً",
+  "Each of these runs today, on a real site, and leaves its evidence behind.": "كل واحدة من دول شغالة دلوقتي على موقع حقيقي، وبتسيب دليلها وراها.",
+  "Working": "شغالة",
+  "Pricing is not decided yet. What you see here is the shape of the plans, with nothing committed and nothing charged.": "الأسعار لسه ما اتحددتش. اللي بتشوفه هنا شكل الخطط، من غير أي التزام أو دفع.",
+  "How UGENTIX works today: what a run does, what each screen shows, and what the numbers mean.": "UGENTIX بيشتغل إزاي دلوقتي: الجولة بتعمل إيه، وكل شاشة بتوري إيه، والأرقام معناها إيه.",
+  "Documentation, a getting started guide and answers to common questions. Anything not written yet says so.": "شرح وأسئلة شائعة ودليل بداية. أي حاجة لسه ما اتكتبتش بتقول إنها ما اتكتبتش.",
+});
+
+Object.assign(AR_TEXT, {
+  "Every number and source here comes from the audit of this store or from a page that was actually read. What was not read is not claimed.": "كل رقم ومصدر هنا جاي من الفحص اللي اتعمل على المتجر أو من صفحة اتقرت فعلًا. اللي ما اتقراش ما بيتقالش.",
+  "What the audit found on this store, and what the market says about it, with a source behind every claim.": "إيه اللي الفحص لاقاه في المتجر ده، وإيه اللي السوق بيقوله عنه، بمصدر ورا كل كلام.",
+  "If one stops answering, the other takes the call and the run continues from the same point. If both stop, the run says so and stops.": "لو واحد منهم وقف، التاني بيكمل مكانه والجولة بتكمل من نفس النقطة. لو الاتنين وقفوا، الجولة بتقول كده وبتوقف.",
+  "The two models that run the tests, and how they are doing right now.": "الموديلين اللي بيشغلوا الاختبارات، وحالتهم دلوقتي.",
+  "The comparison runs over the same single run, so the differences you see come from how it is read, not from different data.": "المقارنة بتتم على نفس الجولة، فالفروق اللي بتشوفها جاية من طريقة القراءة مش من بيانات مختلفة.",
+  "One run read three ways, so you can see what the graph and the market research actually add.": "نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم وأبحاث السوق بيفرقوا فعلاً في إيه.",
+  "The order is computed by a solver over the evidence that was collected, not suggested by a model. When the budget is unknown, the plan says so.": "الترتيب محسوب بحل رياضي على الأدلة اللي اتجمعت، مش اقتراح من موديل. ولو الميزانية مش معروفة، الخطة بتقول كده.",
+  "What to fix first, and how much work each fix takes against how much it helps.": "إيه اللي يتصلح الأول، وقد إيه كل إصلاح بياخد شغل وبيفرق.",
+});

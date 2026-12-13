@@ -15,7 +15,7 @@ export function PricingPage() {
       <PageHero
         badge="Pricing"
         title="Plans for every stage"
-        description="Free, Pro and Team plans are planned. This page shows the structure while pricing is being decided."
+        description="Pricing is not decided yet. What you see here is the shape of the plans, with nothing committed and nothing charged."
       />
 
       <section className="section" style={{ paddingTop: 'var(--space-6)' }} aria-labelledby="plans-title">
