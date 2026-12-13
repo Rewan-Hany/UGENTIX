@@ -124,7 +124,13 @@ def issue_visual(issue_id: str, kind: str, user: User = Depends(current_user), d
     data = render(issue, kind)
     if not data:
         raise not_found("No marked picture was stored for this finding.")
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+    preview_item = next((i for i in (issue.evidence or [])
+                         if i.get("preview") or i.get("type") == "fix_preview"), None) if kind == "fix" else None
+    preview = bool(preview_item)
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=3600",
+                             "X-Visual-Kind": "preview" if preview else "annotation",
+                             "X-Visual-Change": str((preview_item or {}).get("change_code") or "")})
 
 
 @router.get("/issues/{issue_id}/evidence/{filename}")

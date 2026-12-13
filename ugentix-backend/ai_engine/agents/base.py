@@ -94,16 +94,26 @@ class BaseAgent:
 
     def log(self, action_type, description, url, ok, error_code=None, message=None, **meta):
         if not ok:
-            proof = self.b.capture_evidence("failed_action", {"action": description, "error": error_code or message or ""})
-            if proof:
-                meta["evidence"] = [proof]
+            detail = {"action": description, "error": error_code or message or ""}
+            proof = self.b.capture_evidence("failed_action", detail)
+            shots = [proof] if proof else []
+            preview = self.b.capture_fix_preview("failed_action", detail)
+            if preview:
+                shots.append(preview)
+            if shots:
+                meta["evidence"] = shots
         step = self.ctx.tracker.record(self.agent_id, action_type, description, url, ok, error_code, message, **meta)
         self.pace()
         return step
 
     def check(self, kind: str, url: str, **detail) -> None:
         evidence = self.b.capture_evidence(kind, detail)
-        self.ctx.checks.append(PageCheck(self.agent_id, kind, url, {**detail, **({"evidence": [evidence]} if evidence else {})}))
+        shots = [evidence] if evidence else []
+        # The second picture: the same element with the change applied in memory, captured and then undone.
+        preview = self.b.capture_fix_preview(kind, detail)
+        if preview:
+            shots.append(preview)
+        self.ctx.checks.append(PageCheck(self.agent_id, kind, url, {**detail, **({"evidence": shots} if shots else {})}))
 
     # --- navigation and page signals ---
     def navigate(self, url: str, description: str | None = None, **meta):

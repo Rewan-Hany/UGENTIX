@@ -10,11 +10,24 @@ import './finding-visuals.css';
  * the rest of the app uses and shown from memory. In a list a missing picture is nothing at all; on the finding's
  * own page it is one sentence saying it could not be captured.
  */
+const CHANGE_AR: Record<string, string> = {
+  aria_label: 'اتسمى باسم واضح يتقرا على قارئ الشاشة',
+  image_alt: 'الصورة اتوصفت بكلام بدل ما تكون من غير وصف',
+  removed_error_class: 'العلامة الحمراء اتشالت من العنصر',
+};
+const CHANGE_EN: Record<string, string> = {
+  aria_label: 'given a name a screen reader can read',
+  image_alt: 'described in words',
+  removed_error_class: 'the red error mark removed',
+};
+
 export function FindingVisuals({ issueId, explainMissing = false }: { issueId: string; explainMissing?: boolean }) {
   const { language } = useLanguage();
   const ar = language === 'ar';
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState(false);
+  const [fixIsPreview, setFixIsPreview] = useState(false);
+  const [fixChange, setFixChange] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -28,6 +41,10 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           });
           if (!res.ok) throw new Error(String(res.status));
+          if (kind === 'fix') {
+            setFixIsPreview(res.headers.get('X-Visual-Kind') === 'preview');
+            setFixChange(res.headers.get('X-Visual-Change') || '');
+          }
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
           made.push(url);
@@ -50,7 +67,10 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
 
   const shots = [
     { kind: 'evidence', caption: ar ? 'المشكلة هنا' : 'The problem, marked' },
-    { kind: 'fix', caption: ar ? 'ده اللي تغيّره' : 'What to change' },
+    { kind: 'fix', caption: ar
+        ? (fixIsPreview ? 'معاينة بعد التعديل (مش صورة من الموقع)' : 'ده اللي تغيّره')
+        : (fixIsPreview ? 'Preview after the change (not the site itself)' : 'What to change'),
+      note: ar ? CHANGE_AR[fixChange] ?? '' : CHANGE_EN[fixChange] ?? '' },
   ].filter((s) => urls[s.kind]);
 
   return (
@@ -60,7 +80,10 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
           <a className="fv__frame" href={urls[s.kind]} target="_blank" rel="noreferrer">
             <img src={urls[s.kind]} alt={s.caption} />
           </a>
-          <figcaption>{s.caption}</figcaption>
+          <figcaption>
+            {s.caption}
+            {'note' in s && (s as { note?: string }).note ? <span className="fv__note">{(s as { note?: string }).note}</span> : null}
+          </figcaption>
         </figure>
       ))}
     </div>

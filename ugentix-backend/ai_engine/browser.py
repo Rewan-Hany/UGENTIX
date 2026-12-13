@@ -178,6 +178,88 @@ class BrowserSession:
         except Exception:
             return None
 
+    def capture_fix_preview(self, kind: str, detail: dict) -> dict | None:
+        """The same page with the change applied in memory, captured and then undone.
+
+        This is a preview, not the site: the change lives in the loaded page for the length of one screenshot and is
+        reverted immediately. Only changes that are safe to make in memory are made - removing an error styling
+        class, giving an unlabelled field a name, describing an image - and the capture says which of them it was.
+        """
+        if self.page is None:
+            return None
+        import uuid
+        selector = ""
+        sample = str(detail.get("sample") or detail.get("element") or "")
+        if sample.startswith(("input#", "textarea#", "select#", "input[name=", "textarea[name=", "select[name=")):
+            selector = sample
+        try:
+            result = self.page.evaluate("""({selector, kind}) => {
+              const undo = [];
+              const find = () => {
+                let el = null;
+                if (selector) { try { el = document.querySelector(selector); } catch {} }
+                if (!el && kind === 'unlabeled_inputs') el = document.querySelector('input:not([aria-label]):not([id]),textarea:not([aria-label]):not([id]),select:not([aria-label]):not([id])');
+                if (!el && kind === 'images_missing_alt') el = document.querySelector('img:not([alt])');
+                if (!el && kind === 'unnamed_controls') el = Array.from(document.querySelectorAll('button,a')).find(e => !(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim());
+                if (!el) el = document.querySelector('[data-ugx-evidence="1"]');
+                if (!el && kind === 'failed_action') { el = document.activeElement; if (!el || el === document.body) el = document.elementFromPoint(innerWidth/2, innerHeight/2); }
+                return el;
+              };
+              const el = find();
+              if (!el) return {changed: false, why: 'the element was not on the page any more'};
+              let what = '';
+              let code = '';
+              const errorClasses = Array.from(el.classList).filter(c => /(^|[-_])(error|invalid|danger|has-error)([-_]|$)/i.test(c));
+              if (errorClasses.length) {
+                const before = el.className;
+                el.classList.remove(...errorClasses);
+                undo.push(() => { el.className = before; });
+                what = 'removed the error styling: ' + errorClasses.join(', ')
+                code = 'removed_error_class'
+              } else if (kind === 'images_missing_alt' || (el.tagName === 'IMG' && !el.getAttribute('alt'))) {
+                const alt = (el.getAttribute('src') || '').split('/').pop().replace(/[-_]/g, ' ').slice(0, 60) || 'صورة';
+                const had = el.getAttribute('alt');
+                el.setAttribute('alt', alt);
+                undo.push(() => { had === null ? el.removeAttribute('alt') : el.setAttribute('alt', had); });
+                what = 'described the image'
+                code = 'image_alt'
+              } else if (el.getAttribute('aria-label') === null) {
+                const label = el.getAttribute('placeholder') || el.getAttribute('name') || (el.innerText || '').trim().slice(0, 40) || 'حقل';
+                el.setAttribute('aria-label', label);
+                undo.push(() => el.removeAttribute('aria-label'));
+                what = 'gave the element a name'
+                code = 'aria_label'
+              }
+              if (!what) return {changed: false, why: 'no safe change could be made in memory'};
+              const had = el.style.outline, hadOff = el.style.outlineOffset;
+              el.style.outline = '4px solid #16a34a'; el.style.outlineOffset = '3px';
+              undo.push(() => { el.style.outline = had; el.style.outlineOffset = hadOff; });
+              const r = el.getBoundingClientRect();
+              window.__ugxUndoFix = () => { undo.reverse().forEach(f => { try { f(); } catch {} }); delete window.__ugxUndoFix; };
+              return {changed: true, what, code,
+                      box: {x: Math.round(r.x + scrollX), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height)},
+                      viewport: {width: innerWidth, height: innerHeight}};
+            }""", {"selector": selector, "kind": kind})
+        except Exception:
+            return None
+        if not result or not result.get("changed"):
+            return None
+        try:
+            self.evidence_dir.mkdir(parents=True, exist_ok=True)
+            name = f"{uuid.uuid4().hex}.png"
+            self.page.screenshot(path=str(self.evidence_dir / name), full_page=False, animations="disabled")
+            return {"type": "fix_preview", "file": name, "page_url": self.page.url, "captured_at": time.time(),
+                    "label": "preview after the change", "preview": True, "change": result.get("what", ""),
+                    "change_code": result.get("code", ""),
+                    "box": result.get("box"), "viewport": result.get("viewport")}
+        except Exception:
+            return None
+        finally:
+            try:
+                self.page.evaluate("() => { if (window.__ugxUndoFix) window.__ugxUndoFix(); }")
+            except Exception:
+                pass
+
     def save_storage_state(self, path: str | None = None) -> str | None:
         """Persist cookies/localStorage for a resume. Returns the path, or None when there is nothing to save."""
         target = path or self.storage_state_path

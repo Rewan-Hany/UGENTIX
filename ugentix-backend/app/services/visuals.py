@@ -22,11 +22,17 @@ from PIL import Image, ImageDraw
 EVIDENCE_ROOT = Path(os.environ.get("UGENTIX_EVIDENCE_DIR") or ".ugentix-evidence").resolve()
 
 
-def _first_shot(issue) -> dict[str, Any] | None:
-    for item in (issue.evidence or []):
-        if item.get("file"):
+def _shot_for(issue, kind: str) -> dict[str, Any] | None:
+    """The preview frame for the fix picture when the run captured one; otherwise the marked evidence."""
+    items = [i for i in (issue.evidence or []) if i.get("file")]
+    if kind == "fix":
+        for item in items:
+            if item.get("type") == "fix_preview" or item.get("preview"):
+                return item
+    for item in items:
+        if item.get("type") != "fix_preview":
             return item
-    return None
+    return items[0] if items else None
 
 
 def _crop(img: Image.Image, box: dict | None, viewport: dict | None) -> tuple[Image.Image, tuple[int, int, int, int] | None]:
@@ -48,7 +54,7 @@ def _crop(img: Image.Image, box: dict | None, viewport: dict | None) -> tuple[Im
 
 def render(issue, kind: str = "evidence") -> bytes | None:
     """One PNG for one finding: the marked problem, or the marked place to change."""
-    shot = _first_shot(issue)
+    shot = _shot_for(issue, kind)
     if not shot:
         return None
     path = EVIDENCE_ROOT / str(shot["file"])
@@ -73,7 +79,7 @@ def render(issue, kind: str = "evidence") -> bytes | None:
         draw.rectangle([x + w, y, canvas.width, y + h], fill=(12, 12, 30, 120))
         for i in range(3):
             draw.rectangle([x - i, y - i, x + w + i, y + h + i], outline=ring + (255,))
-        if kind == "fix":
+        if kind == "fix" and not shot.get("preview"):
             # A short arrow into the element: this is the spot to change.
             ax, ay = x + w + 24, max(y - 24, 18)
             draw.line([(ax, ay), (x + w - 6, y + 6)], fill=ring + (255,), width=4)
