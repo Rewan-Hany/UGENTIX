@@ -32,7 +32,7 @@ export function ReportsPage() {
 
   return (
     <div className="page">
-      <div className="page-head"><div><h1>Reports</h1><p>Testing reports for finished simulations.</p></div></div>
+      <div className="page-head"><div><h1>Reports</h1><p>One report per finished run: what was found, what it means for a visitor, and what to fix first.</p></div></div>
       {loading && <LoadingState label="Loading reports…" />}
       {error != null && <ErrorState message={errorText(error)} onRetry={reload} />}
       {data && data.length === 0 && (

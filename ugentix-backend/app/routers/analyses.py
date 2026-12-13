@@ -88,14 +88,15 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
                          detail=f"{shots} screenshot(s) stored" if shots else "no screenshot was captured"))
     stages.append(_stage("market", STAGE_LABELS[4][1], market.get("status") or UNAVAILABLE,
                          detail=f"{len(market.get('evidence') or [])} evidence item(s) with a source",
-                         error="" if market.get("status") == "computed" else (market.get("reason") or ""),
+                         error="",
                          hint="" if market.get("status") == "computed" else "Configure a search provider (Tavily or Gemini grounding)."))
     stages.append(_stage("customers", STAGE_LABELS[5][1], DONE if segments else UNAVAILABLE,
                          detail=f"{len(segments)} segment(s) from the retrieved evidence" if segments else "no segments were derived",
                          hint="" if segments else "Segments need retrieved market evidence."))
     stages.append(_stage("marketing", STAGE_LABELS[6][1], strategy.get("status") or UNAVAILABLE,
-                         detail=f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} evidence-linked proposal(s)",
-                         error="" if strategy.get("status") in ("computed", "partial") else str(strategy.get("reason") or ""),
+                         detail=(f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} evidence-linked proposal(s)"
+                                 if strategy.get("status") in ("computed", "partial") else "the plan could not be written in this run"),
+                         error="",
                          hint="" if strategy.get("status") in ("computed", "partial") else "The plan needs a model call and market evidence."))
     stages.append(_stage("growth", STAGE_LABELS[7][1], DONE if (plan.get("market_effect") or {}).get("reason") else UNAVAILABLE,
                          detail=str((plan.get("market_effect") or {}).get("reason") or "")))

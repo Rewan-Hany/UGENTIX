@@ -30,7 +30,7 @@ export function SimulationsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Simulations</h1><p>Every simulation run for your applications.</p></div>
+        <div><h1>Simulations</h1><p>Every run so far, and what came out of it.</p></div>
         <div className="page-head__actions"><Button to="/tests/new" icon="newTest">Start New Test</Button></div>
       </div>
       {loading && <LoadingState label="Loading simulations…" />}

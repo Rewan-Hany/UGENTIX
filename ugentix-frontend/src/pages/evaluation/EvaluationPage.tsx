@@ -50,8 +50,8 @@ export function EvaluationPage() {
           <h1>{ar ? 'التقييم' : 'Evaluation'}</h1>
           <p className="settings-note" style={{ margin: 0 }}>
             {ar
-              ? 'ثلاث طرق لتحويل نفس الاختبار إلى نصيحة، مقاسة على نفس النتيجة.'
-              : 'Three ways of turning the same run into advice, measured on the same run.'}
+              ? 'نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم البياني وأبحاث السوق بيفرقوا فعلاً في إيه.'
+              : 'The same run read three ways, so you can see what the graph and the market research actually add.'}
           </p>
         </div>
       </div>

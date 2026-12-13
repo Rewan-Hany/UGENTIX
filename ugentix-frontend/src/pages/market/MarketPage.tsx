@@ -42,7 +42,7 @@ export function MarketPage() {
       <div className="page-head">
         <div>
           <h1>Store analysis</h1>
-          <p>{selectedApp ? <>Analysis of <bdi dir="ltr">{selectedApp.application_name}</bdi> and the latest audit of its target URL.</> : 'Add a web application and run a test to see a sourced store analysis here.'}</p>
+          <p>{selectedApp ? <>Analysis of <bdi dir="ltr">{selectedApp.application_name}</bdi> and the latest audit of its target URL.</> : 'Add a product and run one analysis: its audit findings and the sources behind its market read appear here.'}</p>
         </div>
         {apps.data && apps.data.length > 1 && <label className="field"><span className="field__label">Application</span><select className="input" value={selectedId} onChange={(e) => window.location.assign(`/market?application=${encodeURIComponent(e.target.value)}`)}>{apps.data.map((a) => <option key={a.application_id} value={a.application_id}>{a.application_name}</option>)}</select></label>}
       </div>

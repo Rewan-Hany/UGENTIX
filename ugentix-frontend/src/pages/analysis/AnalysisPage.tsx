@@ -8,6 +8,8 @@ import { EvidenceViewer, Thumb } from './EvidenceViewer';
 import './analysis.css';
 import { findingSentence } from '../../i18n/findings';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { Story } from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
@@ -371,9 +373,18 @@ function Summary({ d, go, onOpen }: { d: AnalysisDetail; go: (t: string) => void
 const TABS = [['summary', 'Summary'], ['overview', '1. Product'], ['health', '2. Health'], ['issues', '3. Issues'], ['simulation', '4. Users'], ['market', '5. Market'], ['competitors', '6. Competitors'],
   ['icp', '7. Customers'], ['marketing', '8. Marketing'], ['growth', '9. Growth'], ['plan', '10. Plan'], ['roadmap', '11. Roadmap'], ['retest', '12. Re-test']] as const;
 
+
+const STAGE_AR: Record<string, string> = {
+  understand: 'فهم المنتج', test: 'الاختبار في متصفح حقيقي', issues: 'اكتشاف المشاكل', evidence: 'جمع الأدلة',
+  market: 'أبحاث السوق', customers: 'تحديد العملاء', marketing: 'خطة التسويق', growth: 'فرص النمو',
+  plan: 'حساب الخطة', roadmap: 'خريطة الطريق', report: 'كتابة التقرير', retest: 'إعادة الاختبار',
+};
+
 /* --------------------------------------------------------------------------------------------- page */
 export function AnalysisPage() {
   const { id = '' } = useParams();
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const [prog, setProg] = useState<Progress | null>(null);
   const [detail, setDetail] = useState<AnalysisDetail | null>(null);
   const [error, setError] = useState<string>();
@@ -401,14 +412,30 @@ export function AnalysisPage() {
   if (prog.status === 'queued' || prog.status === 'running') return <div className="page"><h1>Analysing your product</h1><ProgressView p={prog} onStop={() => analysisService.stop(id)} /></div>;
   if (!detail) return <div className="page"><LoadingState label="Preparing the dashboard…" /></div>;
   const failedStage = detail.pipeline.stages.find((s) => s.key === 'test' && s.status === 'failed');
+  const dossiersForStory = arr(detail.analysis?.dossiers);
+  const worst = dossiersForStory.slice().sort((x: any, y: any) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3))[0];
+  const topSeverity = worst ? (ar ? (findingSentence(String((worst as any).code ?? ''), (worst as any).params, true, '') || '') : String(worst.title || '').slice(0, 90)) : '';
+  const count = (n: number) => new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US').format(n);
 
   return (
     <div className="page">
       <div className="page-head"><div><h1>{detail.application_name}</h1>
-        <p>{detail.target_url} · {detail.status}{detail.is_retest ? ' · re-test' : ''} · {detail.started_at}</p></div><Link to="/analyses">All analyses</Link></div>
+        <p><bdi dir="ltr">{detail.target_url}</bdi> · {formatDateTime(detail.started_at)}{detail.is_retest ? (ar ? ' · إعادة اختبار' : ' · re-test') : ''}</p></div><Link to="/analyses">{ar ? 'كل التحليلات' : 'All analyses'}</Link></div>
+      <Story
+        note={ar
+          ? 'كل رقم هنا جاي من الجولة نفسها: مشكلة اتشافت في المتصفح، أو مصدر اتقرا، أو حساب على الأدلة. اللي ما اتعملش بيقول إنه ما اتعملش.'
+          : 'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.'}
+      >
+        {ar
+          ? <>{count(dossiersForStory.length)} مشكلة على الموقع، {topSeverity ? <>أهمها <b>{topSeverity}</b></> : 'مفيش مشاكل خطيرة'}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
+          : <>{dossiersForStory.length} problem{dossiersForStory.length === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>}
+      </Story>
       {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
-      {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report' && (s.error || s.hint)).map((s) => (
-        <Alert key={s.key} tone="warning"><strong>{s.label}: {s.status}.</strong> {s.error && s.error !== 'search_unavailable' ? s.error : ''} {s.hint && <em>What to do: {s.hint}</em>}</Alert>))}
+      {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report').map((s) => (
+        <Alert key={s.key} tone="warning">
+          <strong>{ar ? `جزء من التحليل ما اكتملش: ${STAGE_AR[s.key] ?? s.label}` : `Part of this analysis did not finish: ${s.label}`}</strong>{' '}
+          {ar ? 'ده معناه إن الجزء ده مش موجود في الجولة دي، مش إنه سليم.' : 'That means this part is missing from this run, not that it is fine.'}
+        </Alert>))}
       <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
       <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>
         {tab === 'summary' && <Summary d={detail} go={setTab} onOpen={(s) => setOpen({ shot: s })} />}

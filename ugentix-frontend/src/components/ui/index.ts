@@ -6,6 +6,7 @@ export { Badge, type BadgeTone } from './Badge';
 export { Modal, ConfirmModal } from './Modal';
 export { LoadingState, EmptyState, ErrorState, SkeletonList } from './StateViews';
 export { Hero, Guide, type GuideStep } from './Guide';
+export { Story } from './Story';
 export { Accordion, type AccordionItem } from './Accordion';
 export { PasswordInput } from './PasswordInput';
 export { Checkbox } from './Checkbox';

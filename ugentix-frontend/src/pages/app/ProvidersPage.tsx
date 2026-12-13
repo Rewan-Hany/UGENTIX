@@ -136,7 +136,7 @@ export function ProvidersPage() {
       <div className="page-head">
         <div>
           <h1>Providers</h1>
-          <p>The AI models that run your tests, and what happens when one of them stops answering.</p>
+          <p>The two AI models that run your tests, and what happens when one of them stops answering.</p>
         </div>
         <Button variant="secondary" onClick={reset} disabled={loading}>Reset provider health</Button>
       </div>

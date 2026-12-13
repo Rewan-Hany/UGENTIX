@@ -48,7 +48,7 @@ export function IssuesPage() {
 
   return (
     <div className="page">
-      <div className="page-head"><div><h1>Issues</h1><p>Potential problems found during simulations.</p></div></div>
+      <div className="page-head"><div><h1>Issues</h1><p>Everything the simulated visitors ran into, with the page it happened on and the screenshot that shows it.</p></div></div>
       {loading && <LoadingState label="Loading issues…" />}
       {error != null && <ErrorState message={errorText(error)} onRetry={reload} />}
       {data && data.length === 0 && (

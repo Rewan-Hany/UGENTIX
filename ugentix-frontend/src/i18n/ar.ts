@@ -1497,3 +1497,32 @@ Object.assign(AR_TEXT, {
   'Paste the product address above and press Start Full Analysis. Your first analysis will appear here.': 'حط رابط المنتج فوق واضغط ابدأ التحليل الكامل. أول تحليل هيظهر هنا في السجل.',
   'Go to the address field': 'روح لخانة الرابط',
 });
+
+Object.assign(AR_TEXT, {
+  'Everything the simulated visitors ran into, with the page it happened on and the screenshot that shows it.': 'كل حاجة الزوار المحاكيين قابلتهم، مع الصفحة اللي حصلت فيها والصورة اللي بتوريها.',
+  'One report per finished run: what was found, what it means for a visitor, and what to fix first.': 'تقرير لكل جولة خالصة: إيه اللي اتلاقى، ومعناه إيه للزائر، وإيه اللي يتصلح الأول.',
+  'Every run so far, and what came out of it.': 'كل جولة اتعملت لحد دلوقتي، وطلع منها إيه.',
+  'The two AI models that run your tests, and what happens when one of them stops answering.': 'الموديلين اللي بيشغلوا الاختبارات، وبيحصل إيه لو واحد منهم وقف يرد.',
+  'Which fixes to do first, given how much work each one takes and how much it helps.': 'إيه الإصلاحات اللي تتعمل الأول، على حسب شغل كل واحد فيها وقد إيه بيفرق.',
+  'The same run read three ways, so you can see what the graph and the market research actually add.': 'نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم البياني وأبحاث السوق بيفرقوا فعلاً في إيه.',
+  'Add a product and run one analysis: its audit findings and the sources behind its market read appear here.': 'ضيف منتج واعمل تحليل واحد: نتائج الفحص والمصادر اللي ورا قراءة السوق هتظهر هنا.',
+  'See your site the way a visitor meets it': 'شوف موقعك زي ما الزائر بيشوفه',
+  'Analyse a product': 'حلّل منتج',
+  'Find what stops visitors on your site, and what to fix first.': 'اعرف إيه اللي بيوقف الزائر على موقعك، وإيه اللي تصلحه الأول.',
+  'Product intelligence for real websites': 'ذكاء للمنتج على مواقع حقيقية',
+  'Paste a product link. Four simulated visitors use your site in a real browser, and you get every problem with its screenshot, who it hit, what the market says, and the fixes in priority order.': 'حط رابط المنتج. أربع شخصيات بتستخدم موقعك فعليًا في متصفح حقيقي، وبترجعلك كل مشكلة بصورتها، ومين اتأثر بيها، وإيه اللي السوق بيقوله، والإصلاحات مرتبة بالأولوية.',
+  'See how it works': 'شوف بيشتغل إزاي',
+  'A real screenshot for every problem': 'صورة حقيقية لكل مشكلة',
+  'A source for every market claim': 'مصدر لكل كلام عن السوق',
+  'A ranked plan, not a list': 'خطة مرتبة مش قائمة',
+  'UGENTIX opens your page with simulated visitors, records what got in their way, and gives you the report: what is broken, who it hit, and what to fix first.': 'UGENTIX بيفتح صفحتك بزوار محاكيين، وبيسجل كل حاجة وقفت في طريقهم، وبيديك التقرير: إيه اللي بايظ، ومين اتأثر، وإيه اللي يتصلح الأول.',
+});
+
+Object.assign(AR_TEXT, {
+  'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.': 'كل رقم هنا جاي من الجولة نفسها: مشكلة اتشافت في المتصفح، أو مصدر اتقرا، أو حساب على الأدلة. اللي ما اتعملش بيقول إنه ما اتعملش.',
+  'Part of this analysis did not finish': 'جزء من التحليل ما اكتملش',
+  'That means this part is missing from this run, not that it is fine.': 'ده معناه إن الجزء ده مش موجود في الجولة دي، مش إنه سليم.',
+  'All analyses': 'كل التحليلات',
+  'Loading analysis…': 'جارٍ تحميل التحليل…',
+  'Preparing the dashboard…': 'جارٍ تجهيز الصفحة…',
+});

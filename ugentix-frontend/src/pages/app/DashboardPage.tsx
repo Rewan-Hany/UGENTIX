@@ -19,11 +19,11 @@ export function DashboardPage() {
     <div className="page">
       <section className="welcome">
         <div className="welcome__text">
-          <h1>Test a site the way a visitor meets it</h1>
+          <h1>See your site the way a visitor meets it</h1>
           <p>UGENTIX opens your page with simulated visitors, records what got in their way, and gives you the report: what is broken, who it hit, and what to fix first.</p>
         </div>
         <div className="welcome__actions">
-          <Button to="/tests/new" icon="newTest">Start a test</Button>
+          <Button to="/analyses" icon="newTest">Analyse a product</Button>
         </div>
       </section>
       <CapabilityNotice />
