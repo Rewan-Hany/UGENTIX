@@ -1,4 +1,5 @@
-import { EvidenceImage } from '../../components/issues/EvidenceImage';
+import { FindingVisuals } from '../../components/issues/FindingVisuals';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../../components/applications/DetailLists';
 import { SeverityBadge, SimulationStatusBadge } from '../../components/applications/StatusBadges';
@@ -9,6 +10,7 @@ import { arStep } from '../../i18n/engine';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { findingSentence, planTitle } from '../../i18n/findings';
 import { formatDateTime } from '../../lib/format';
+import { issueService } from '../../services/issues';
 import { reportService } from '../../services/reports';
 import { IntelligencePanel } from './IntelligencePanel';
 import { errorText } from '../../services/simulations';
@@ -78,6 +80,22 @@ export function ReportDetailsPage() {
   const { data: r, error, loading, reload } = useAsyncData(() => reportService.getReport(id), [id]);
   const { language } = useLanguage();
   const ar = language === 'ar';
+  // Each finding said in Arabic, written once on the server: the report says the same thing the finding's own page does.
+  const [said, setSaid] = useState<Record<string, { title: string; what_happened: string; what_to_change: string }>>({});
+  const reportFindings: Finding[] = (((r?.summary as unknown) as { findings?: Finding[] })?.findings) ?? [];
+  const findingIds = reportFindings.map((f) => f.finding_id).join(',');
+  useEffect(() => {
+    if (!ar || !findingIds) { setSaid({}); return; }
+    let alive = true;
+    Promise.all(findingIds.split(',').map((fid) => issueService.getArabic(fid).then((v) => [fid, v] as const).catch(() => null)))
+      .then((rows) => {
+        if (!alive) return;
+        const next: Record<string, { title: string; what_happened: string; what_to_change: string }> = {};
+        rows.forEach((row) => { if (row) next[row[0]] = row[1]; });
+        setSaid(next);
+      });
+    return () => { alive = false; };
+  }, [ar, findingIds]);
 
   if (loading && !r) return <div className="page"><LoadingState label="Loading report…" /></div>;
   if (error != null || !r) {
@@ -93,7 +111,7 @@ export function ReportDetailsPage() {
   const plan = summary?.improvement_plan;
   const comparison = summary?.persona_comparison;
   const graph = summary?.behaviour_graph;
-  const findings: Finding[] = ((summary as unknown as { findings?: Finding[] })?.findings) ?? [];
+  const findings: Finding[] = reportFindings;
   const typeWord = (type: string) => (ISSUE_TYPE[type] ?? [type.replace(/_/g, ' '), type.replace(/_/g, ' ')])[ar ? 1 : 0];
   const classWord = (key: string) => (CLASSIFICATION[key] ?? [key.replace(/_/g, ' '), key.replace(/_/g, ' ')])[ar ? 1 : 0];
   const high = findings.filter((f) => f.severity === 'high').length;
@@ -244,8 +262,9 @@ export function ReportDetailsPage() {
               <li key={finding.finding_id} className="issue-list__item">
                 <div className="issue-list__head">
                   <SeverityBadge severity={finding.severity as 'high' | 'medium' | 'low'} />
-                  <strong>{typeWord(finding.issue_type)}</strong>
-                  <Link className="link" to={`/issues/${finding.finding_id}`}>{finding.finding_id}</Link>
+                  <Link className="link" to={`/issues/${finding.finding_id}`}>
+                    <strong>{ar ? (said[finding.finding_id]?.title || typeWord(finding.issue_type)) : typeWord(finding.issue_type)}</strong>
+                  </Link>
                 </div>
                 <p className="settings-note" style={{ margin: '0 0 6px' }}>
                   {ar
@@ -253,11 +272,14 @@ export function ReportDetailsPage() {
                     : `affects ${finding.affected_pages?.length ?? 1} page${(finding.affected_pages?.length ?? 1) === 1 ? '' : 's'} · seen ${finding.occurrences ?? 1} time${(finding.occurrences ?? 1) === 1 ? '' : 's'}`}
                 </p>
                 <p className="issue-list__desc">
-                  {findingSentence(finding.code ?? '', finding.params, ar, text(finding.description)) || text(finding.description)}
+                  {ar
+                    ? (said[finding.finding_id]?.what_happened
+                        || findingSentence(finding.code ?? '', { ...(finding.params || {}), goal: '' }, true, ''))
+                    : (findingSentence(finding.code ?? '', finding.params, false, text(finding.description)) || text(finding.description))}
                 </p>
+                <FindingVisuals issueId={finding.finding_id} />
                 <details className="ux-details">
-                  <summary>{ar ? 'صور وأدلة المشكلة' : 'Screenshots & evidence'}</summary>
-                  {finding.screenshots?.length ? finding.screenshots.map(e => <figure key={e.url} style={{margin:'8px 0'}}><EvidenceImage url={e.url} ar={ar}/><figcaption>{e.label} · {e.page_url}</figcaption></figure>) : <p>{ar ? 'لا توجد صورة محفوظة؛ راجع الأدلة التقنية.' : 'No screenshot saved; see technical evidence.'}</p>}
+                  <summary>{ar ? 'تفاصيل المشكلة' : 'Details'}</summary>
                   {finding.related_agents && finding.related_agents.length > 0 && (
                     <p className="settings-note" style={{ margin: '0 0 6px' }}>
                       {ar

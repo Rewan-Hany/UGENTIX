@@ -198,6 +198,8 @@ class BrowserSession:
               const find = () => {
                 let el = null;
                 if (selector) { try { el = document.querySelector(selector); } catch {} }
+                // Prefer a field that is visibly marked as wrong right now: that state is the thing to remove.
+                if (!el) el = Array.from(document.querySelectorAll('input,textarea,select')).find(e => /(^|[-_])(error|invalid|danger|has-error)([-_]|$)/i.test(e.className || '') || e.getAttribute('aria-invalid') === 'true');
                 if (!el && kind === 'unlabeled_inputs') el = document.querySelector('input:not([aria-label]):not([id]),textarea:not([aria-label]):not([id]),select:not([aria-label]):not([id])');
                 if (!el && kind === 'images_missing_alt') el = document.querySelector('img:not([alt])');
                 if (!el && kind === 'unnamed_controls') el = Array.from(document.querySelectorAll('button,a')).find(e => !(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim());
