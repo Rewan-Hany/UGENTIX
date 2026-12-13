@@ -6,6 +6,7 @@ import { applicationService } from '../services/applications';
 import { reportService } from '../services/reports';
 import { useLanguage } from '../i18n/LanguageContext';
 import { IntelligencePanel } from './reports/IntelligencePanel';
+import { formatDateTime } from '../lib/format';
 
 /** Opens the existing Pareto/sensitivity optimizer on the latest completed run for the chosen application. */
 export function OptimizationPage() {
@@ -29,12 +30,14 @@ export function OptimizationPage() {
       >
         {ar ? 'إيه اللي يتصلح الأول، وقد إيه كل إصلاح بياخد شغل وبيفرق.' : 'What to fix first, and how much work each fix takes against how much it helps.'}
       </Story>
-      <label className="field"><span className="field__label">Application</span><Select label="Application" value={appId} options={apps.data.map((a) => ({value:a.application_id,label:a.application_name}))} onChange={(e) => setSelected(e.target.value)} /></label>
+      <Select label={ar ? 'المنتج' : 'Product'} value={appId} options={apps.data.map((a) => ({value:a.application_id,label:a.application_name}))} onChange={(e) => setSelected(e.target.value)} />
     </div>
-    {latest ? <Card title={`Latest run for ${apps.data.find((a) => a.application_id === appId)?.application_name ?? 'this application'}`}>
-      <p>Run: <bdi dir="ltr">{latest.report_id}</bdi>, completed {latest.generated_at}.</p>
+    {latest ? <Card title={ar ? 'أحدث جولة خلصت' : 'The latest finished run'}>
+      <p>{ar
+        ? `الخطة دي محسوبة على الجولة اللي خلصت في ${formatDateTime(latest.generated_at)}.`
+        : `This plan is computed on the run that finished on ${formatDateTime(latest.generated_at)}.`}</p>
       <IntelligencePanel reportId={latest.report_id} applicationName={apps.data.find((a) => a.application_id === appId)?.application_name ?? ''} ar={language === 'ar'} />
-    </Card> : <EmptyState title="No completed run for this application" description="Run a test and open its report to view the Pareto optimization and sensitivity analysis." action={<Button to="/tests/new">Start a test</Button>} />}
-    <Card title="Use MAAO on another existing run"><ul className="plain-list">{(reports.data ?? []).filter((r) => r.application_id === appId).map((r) => <li key={r.report_id}><Link className="link" to={`/reports/${r.report_id}`}>{r.report_id}</Link> · {r.generated_at}</li>)}</ul></Card>
+    </Card> : <EmptyState title={ar ? 'مفيش جولة خلصت للمنتج ده' : 'No finished run for this product'} description={ar ? 'اعمل تحليل واحد، وبعد ما يخلص هتلاقي هنا ترتيب الإصلاحات وأثر كل واحد.' : 'Run one analysis; when it finishes, the ordered plan and each fix effect appear here.'} action={<Button to="/analyses">{ar ? 'حلّل منتج' : 'Analyse a product'}</Button>} />}
+    <Card title={ar ? 'جولات تانية لنفس المنتج' : 'Other runs for this product'}><ul className="plain-list">{(reports.data ?? []).filter((r) => r.application_id === appId).map((r) => <li key={r.report_id}><Link className="link" to={`/reports/${r.report_id}`}>{ar ? `جولة ${formatDateTime(r.generated_at)}` : `Run of ${formatDateTime(r.generated_at)}`}</Link></li>)}</ul></Card>
   </div>;
 }

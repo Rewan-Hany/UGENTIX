@@ -6,7 +6,6 @@ import { getServiceErrorMessage } from '../../services/applications';
 import { analysisService, type AnalysisDetail, type Dossier, type Progress, type Shot } from '../../services/analyses';
 import { EvidenceViewer, Thumb } from './EvidenceViewer';
 import './analysis.css';
-import { findingSentence } from '../../i18n/findings';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { Story } from '../../components/ui';
@@ -428,7 +427,7 @@ export function AnalysisPage() {
   const failedStage = detail.pipeline.stages.find((s) => s.key === 'test' && s.status === 'failed');
   const dossiersForStory = arr(detail.analysis?.dossiers);
   const worst = dossiersForStory.slice().sort((x: any, y: any) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3))[0];
-  const topSeverity = worst ? (ar ? (findingSentence(String((worst as any).code ?? ''), (worst as any).params, true, '') || '') : String(worst.title || '').slice(0, 90)) : '';
+  const topSeverity = worst ? (ar ? findingLine(String((worst as any).code ?? (worst as any).category ?? ''), String((worst as any).page_url ?? ''), true) : String(worst.title || '').slice(0, 90)) : '';
   const count = (n: number) => new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US').format(n);
 
   return (

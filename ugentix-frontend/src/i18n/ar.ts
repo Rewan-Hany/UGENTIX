@@ -1607,3 +1607,10 @@ Object.assign(AR_TEXT, {
   "The order is computed by a solver over the evidence that was collected, not suggested by a model. When the budget is unknown, the plan says so.": "الترتيب محسوب بحل رياضي على الأدلة اللي اتجمعت، مش اقتراح من موديل. ولو الميزانية مش معروفة، الخطة بتقول كده.",
   "What to fix first, and how much work each fix takes against how much it helps.": "إيه اللي يتصلح الأول، وقد إيه كل إصلاح بياخد شغل وبيفرق.",
 });
+
+Object.assign(AR_TEXT, {
+  "The latest finished run": "أحدث جولة خلصت",
+  "Other runs for this product": "جولات تانية لنفس المنتج",
+  "No finished run for this product": "مفيش جولة خلصت للمنتج ده",
+  "Product": "المنتج",
+});

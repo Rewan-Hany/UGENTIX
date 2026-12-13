@@ -7,6 +7,7 @@ import { marketService } from '../../services/market/marketService';
 import '../../components/applications/applications.css';
 import './market.css';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { findingLine, severityWord, statusWord } from '../../i18n/words';
 
 const TIER_TONE: Record<string, BadgeTone> = {
   primary: 'success',
@@ -63,10 +64,10 @@ export function MarketPage() {
       {analysis.error != null && <Alert tone="error">{getServiceErrorMessage(analysis.error)}</Alert>}
       {analysis.data && <>
         <Card title="The store entered for this audit">
-          <dl className="info-list"><div><dt>Store</dt><dd>{analysis.data.application_name}</dd></div><div><dt>Target</dt><dd dir="ltr" style={{unicodeBidi:'isolate',overflowWrap:'anywhere'}}><a href={analysis.data.target_url} target="_blank" rel="noreferrer">{analysis.data.target_url}</a></dd></div><div><dt>Latest run</dt><dd><bdi dir="ltr">{analysis.data.run_id ?? 'No completed run yet'}</bdi></dd></div></dl>
+          <dl className="info-list"><div><dt>Store</dt><dd>{analysis.data.application_name}</dd></div><div><dt>Target</dt><dd dir="ltr" style={{unicodeBidi:'isolate',overflowWrap:'anywhere'}}><a href={analysis.data.target_url} target="_blank" rel="noreferrer">{analysis.data.target_url}</a></dd></div><div><dt>{ar ? 'أحدث جولة' : 'Latest run'}</dt><dd>{analysis.data.run_status ? statusWord(analysis.data.run_status, ar) : (ar ? 'لسه مفيش جولة' : 'No run yet')}</dd></div></dl>
         </Card>
         <Card title="Findings from the latest audit">
-          {analysis.data.audit_findings.length ? <ul className="plain-list">{analysis.data.audit_findings.map((f) => <li key={f.issue_id}><a className="link" href={`/issues/${f.issue_id}`}>{f.severity}: {f.code === 'missing_lang' ? 'The page does not declare its language, which confuses screen readers.' : f.description}</a> <span className="settings-note">{f.page_url}</span></li>)}</ul> : <EmptyState title="No audit findings" description="The latest completed run did not record issues. It does not establish claims about the wider market or customer opinions." />}
+          {analysis.data.audit_findings.length ? <ul className="plain-list">{analysis.data.audit_findings.map((f) => <li key={f.issue_id}><a className="link" href={`/issues/${f.issue_id}`}>{ar ? findingLine(f.code ?? '', f.page_url, true) : (f.description || findingLine(f.code ?? '', f.page_url, false))}</a> <span style={{ display: 'block', marginTop: 2, fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>{severityWord(f.severity, ar)} · <bdi dir="ltr">{f.page_url}</bdi></span></li>)}</ul> : <EmptyState title="No audit findings" description="The latest completed run did not record issues. It does not establish claims about the wider market or customer opinions." />}
         </Card>
         <Card title="Market and store context from cited sources">
           {analysis.data.market.synthesis ? <p>{analysis.data.market.synthesis}</p> : analysis.data.market.status === 'ok' && analysis.data.market.sources.length ? <ReportText markdown={analysis.data.market.markdown} /> : <Alert tone="warning">{analysis.data.market.status === 'unavailable' ? 'Market search is unavailable because no search provider is configured. The audit findings below remain available, but no market claims were generated.' : (analysis.data.market.notes.join(' ') || 'No source-backed market analysis is available for this store yet.')}</Alert>}

@@ -1,11 +1,12 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Story} from '../../components/ui';
+import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState, Story, Reveal } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { reportService } from '../../services/reports';
 import { intelligenceService, type IntelligenceBundle } from '../../services/intelligence/intelligenceService';
 import { arConfig, arConfigDescription, arMarketReason } from '../../i18n/engine';
 import { errorText } from '../../services/simulations';
+import { API_URL, getToken } from '../../services/http';
 
 /**
  * The evaluation screen: three ways of turning one run into advice, measured side by side on the same run.
@@ -25,8 +26,8 @@ export function EvaluationPage() {
     [newest?.report_id],
   );
 
-  if (loading && !reports) return <div className="page"><LoadingState label="Loading evaluation…" /></div>;
-  if (error != null) return <div className="page"><ErrorState title="Evaluation unavailable" message={errorText(error)} onRetry={reload} /></div>;
+  if (loading && !reports) return <div className="page"><LoadingState label={ar ? 'جارٍ تحميل المقارنة…' : 'Loading evaluation…'} /></div>;
+  if (error != null) return <div className="page"><ErrorState title={ar ? 'المقارنة مش متاحة دلوقتي' : 'Evaluation unavailable'} message={errorText(error)} onRetry={reload} /></div>;
   if (!reports || reports.length === 0) {
     return (
       <div className="page">
@@ -37,6 +38,24 @@ export function EvaluationPage() {
         />
       </div>
     );
+  }
+
+  /** Download the evaluation on screen: the rows are this run's, not re-derived here. */
+  async function download(format: 'csv' | 'json') {
+    const id = data?.report_id ?? newest?.report_id;
+    if (!id) return;
+    const token = getToken();
+    const res = await fetch(`${API_URL}/api/reports/${encodeURIComponent(id)}/evaluation/export?format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ugentix-evaluation-${id}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const data = bundle.data;
@@ -63,8 +82,12 @@ export function EvaluationPage() {
       >
         {ar ? 'نفس الجولة مقروءة بثلاث طرق، عشان تشوف الرسم وأبحاث السوق بيفرقوا فعلاً في إيه.' : 'One run read three ways, so you can see what the graph and the market research actually add.'}
       </Story>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <Button variant="secondary" size="sm" onClick={() => download('csv')}>{ar ? 'تنزيل CSV' : 'Download CSV'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => download('json')}>{ar ? 'تنزيل JSON' : 'Download JSON'}</Button>
+      </div>
       {bundle.loading && !data && <LoadingState label={ar ? 'جارٍ الحساب…' : 'Computing the comparison…'} />}
-      {bundle.error != null && <ErrorState title="Evaluation unavailable" message={errorText(bundle.error)} onRetry={bundle.reload} />}
+      {bundle.error != null && <ErrorState title={ar ? 'المقارنة مش متاحة دلوقتي' : 'Evaluation unavailable'} message={errorText(bundle.error)} onRetry={bundle.reload} />}
 
       {data && evaluation && (
         <>
@@ -147,27 +170,40 @@ export function EvaluationPage() {
                 <ul className="plain-list">
                   {evaluation.ablation?.map((row) => (
                     <li key={`${row.from}-${row.to}`}>
-                      {`${row.from} → ${row.to}: precision ${row.delta_precision_at_5 ?? 'n/a'}, value ${row.delta_value ?? 'n/a'}`}
+                      {ar
+                        ? `${arConfig(row.from)} ← ${arConfig(row.to)}: الدقة ${row.delta_precision_at_5 ?? 'غير متاح'}، القيمة ${row.delta_value ?? 'غير متاح'}`
+                        : `${row.from} → ${row.to}: precision ${row.delta_precision_at_5 ?? 'n/a'}, value ${row.delta_value ?? 'n/a'}`}
                     </li>
                   ))}
                 </ul>
               </details>
             )}
             {(evaluation.limitations?.length ?? 0) > 0 && (
-              <details className="ux-details">
-                <summary>{ar ? 'حدود هذه المقارنة' : 'What this comparison does not show'}</summary>
+              <Reveal summary={ar ? 'حدود هذه المقارنة' : 'What this comparison does not show'}>
+                {ar && (
+                  <p className="settings-note" style={{ marginTop: 0 }}>
+                    المقارنة دي بتقارن إزاي نفس الجولة بتتقرا وتترتب، مش دقة اكتشاف المشاكل نفسها. الأرقام كلها من الجولة اللي فوق.
+                  </p>
+                )}
                 <ul className="plain-list">
                   {evaluation.limitations?.map((line) => <li key={line}>{line}</li>)}
                 </ul>
-              </details>
+              </Reveal>
             )}
           </Card>
 
           <Card title={ar ? 'ما تعنيه هذه الأرقام' : 'Reading the result'}>
-            <ul className="plain-list">
-              {(data.provenance.verified ?? []).map((line) => <li key={line}><Badge tone="success">{ar ? 'مقيس' : 'measured'}</Badge> {line}</li>)}
-              {(data.provenance.missing ?? []).map((line) => <li key={line}><Badge tone="neutral">{ar ? 'غير متحقق' : 'not verified'}</Badge> {line}</li>)}
-            </ul>
+            {ar && (
+              <p style={{ marginTop: 0 }}>
+                {`${(data.provenance.verified ?? []).length} حاجة مقيسة على الجولة نفسها، و${(data.provenance.missing ?? []).length} حاجة ما اتحققتش.`}
+              </p>
+            )}
+            <Reveal summary={ar ? 'التفاصيل' : 'The details'}>
+              <ul className="plain-list">
+                {(data.provenance.verified ?? []).map((line) => <li key={line}><Badge tone="success">{ar ? 'مقيس' : 'measured'}</Badge> {line}</li>)}
+                {(data.provenance.missing ?? []).map((line) => <li key={line}><Badge tone="neutral">{ar ? 'غير متحقق' : 'not verified'}</Badge> {line}</li>)}
+              </ul>
+            </Reveal>
           </Card>
         </>
       )}
