@@ -27,13 +27,13 @@ class LLMAnalyzer:
     def ready(self) -> bool:
         return self.client.ready
 
-    def _json(self, messages, model=None) -> dict | None:
+    def _json(self, messages, model=None, purpose: str = "analysis") -> dict | None:
         if not self.client.ready:
             return None
         system, user = messages
         try:
             return self.client.complete_json(system, user, model=model or self.client.cfg.analysis_model or None,
-                                             max_tokens=1400)
+                                             max_tokens=1400, purpose=purpose)
         except LLMError as e:
             self.failed += 1
             self.last_error = f"{type(e).__name__}: {str(e)[:160]}"
@@ -45,7 +45,7 @@ class LLMAnalyzer:
         """LLM reads the free-text testing goals and extracts intent + recognition keywords."""
         if not goals:
             return {}
-        data = self._json(goal_messages({"goals": goals[:20]}))
+        data = self._json(goal_messages({"goals": goals[:20]}), purpose="goals")
         out: dict[str, dict] = {}
         for item in (data or {}).get("goals") or []:
             goal = str(item.get("goal") or "").strip()
@@ -57,7 +57,7 @@ class LLMAnalyzer:
 
     # --- per-page reading ---
     def review_page(self, agent_type: str, persona: dict, page: dict) -> list[dict]:
-        data = self._json(page_review_messages(agent_type, persona, {"page": page, "step": page.get("step")}))
+        data = self._json(page_review_messages(agent_type, persona, {"page": page, "step": page.get("step")}), purpose="page_review")
         out = []
         for f in (data or {}).get("findings") or []:
             t = str(f.get("issue_type") or "").strip().lower()
@@ -75,7 +75,7 @@ class LLMAnalyzer:
                    "issues": [{"index": i, "issue_type": f.issue_type, "severity": f.severity,
                                "description": f.description, "page_url": f.page_url,
                                "evidence": f.evidence} for i, f in enumerate(findings)]}
-        data = self._json(analysis_messages(payload))
+        data = self._json(analysis_messages(payload), purpose="findings")
         if not data:
             for finding in findings:
                 finding.recommendation = None
@@ -103,7 +103,7 @@ class LLMAnalyzer:
             return None
         payload = {"agent": agent_type, "persona": persona, "stats": stats, "findings": findings[:8],
                    "messages": [{"index": i, "type": m[0], "text": m[1]} for i, m in enumerate(messages)]}
-        data = self._json(feedback_messages(payload))
+        data = self._json(feedback_messages(payload), purpose="feedback")
         if not data:
             return None
         by_index = {int(x.get("index")): str(x.get("text") or "").strip()
@@ -116,7 +116,7 @@ class LLMAnalyzer:
 
     # --- report ---
     def write_report(self, payload: dict) -> dict | None:
-        data = self._json(report_messages(payload))
+        data = self._json(report_messages(payload), purpose="report")
         if not data:
             return None
         out = {}

@@ -237,6 +237,11 @@ class LLMClient:
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.budget_exhausted = False
+        # What this run spent, and where: one counter per stage that asked for a model call.
+        self.by_purpose: dict[str, int] = {}
+        self._cache: dict[str, str] = {}
+        self.cache_hits = 0
+        self.cache_enabled = True
         self._manager = manager if manager is not None else self._build_manager(registry)
 
     def _build_manager(self, registry: HealthRegistry | None) -> ProviderManager:
@@ -268,6 +273,8 @@ class LLMClient:
             "reason": self.cfg.reason(),
             "calls": self.calls,
             "attempts": self.attempts,
+            "cached": self.cache_hits,
+            "by_purpose": dict(self.by_purpose),
             "failures": self.failures,
             "fallback_steps": self.fallback_steps,
             "prompt_tokens": self.prompt_tokens,
@@ -292,9 +299,27 @@ class LLMClient:
             "cost": snapshot["cost"],
         }
 
+    # --- what a run spends -------------------------------------------------------------------------------
+    def _note(self, purpose: str) -> None:
+        """Count one logical call under the stage that asked for it, so a run can say where its calls went."""
+        if purpose:
+            self.by_purpose[purpose] = self.by_purpose.get(purpose, 0) + 1
+
     # --- public API ------------------------------------------------------------------------------------
     def complete(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
-                 temperature: float | None = None) -> LLMResult:
+                 temperature: float | None = None, purpose: str = "") -> LLMResult:
+        # The same question, asked again in the same run, is answered from memory: two agents that see the same page
+        # state produce the same prompt, and a free key cannot afford to pay for it twice.
+        key = None
+        if self.cache_enabled:
+            import hashlib
+            key = hashlib.sha256(f"{model or self.cfg.model}\x00{system}\x00{user}\x00{max_tokens}".encode()).hexdigest()
+            hit = self._cache.get(key)
+            if hit is not None:
+                self.cache_hits += 1
+                self._note(purpose)
+                return LLMResult(text=hit, provider="cache", model=model or self.cfg.model,
+                                 prompt_tokens=0, completion_tokens=0, latency_ms=0, raw={"cached": True})
         if not self.cfg.ready:
             raise LLMError(self.cfg.reason())
         if self.attempts >= self.cfg.max_calls:
@@ -311,21 +336,26 @@ class LLMClient:
             self.failures += 1
             raise
         self.calls += 1
+        self._note(purpose)
         self.prompt_tokens += response.usage.prompt_tokens
         self.completion_tokens += response.usage.completion_tokens
+        if key is not None:
+            self._cache[key] = response.text
         return LLMResult(text=response.text, provider=response.provider, model=response.model,
                          prompt_tokens=response.usage.prompt_tokens,
                          completion_tokens=response.usage.completion_tokens,
                          latency_ms=response.latency_ms, raw=response.as_dict())
 
     def complete_json(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
-                      temperature: float | None = None) -> dict:
-        res = self.complete(system, user, model=model, max_tokens=max_tokens, temperature=temperature)
+                      temperature: float | None = None, purpose: str = "") -> dict:
+        res = self.complete(system, user, model=model, max_tokens=max_tokens, temperature=temperature,
+                            purpose=purpose)
         return parse_json_object(res.text)
 
-    def analysis_json(self, system: str, user: str) -> dict:
+    def analysis_json(self, system: str, user: str, purpose: str = "analysis") -> dict:
         """Same as complete_json but on the analysis model (a stronger model when one is configured)."""
-        return self.complete_json(system, user, model=self.cfg.analysis_model or self.cfg.model, max_tokens=1400)
+        return self.complete_json(system, user, model=self.cfg.analysis_model or self.cfg.model, max_tokens=1400,
+                                  purpose=purpose)
 
     # --- the rest of the neutral interface, for callers that need it -------------------------------------
     def vision(self, system: str, user: str, images: list[dict], model: str | None = None) -> LLMResult:

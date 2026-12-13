@@ -97,12 +97,24 @@ class BudgetTests(unittest.TestCase):
     def test_budget_is_enforced_and_reported(self):
         client = stub_client(replace(STUB_CONFIG, max_calls=2))
         system, user = decide_messages("ExplorerAgent", persona_for("ExplorerAgent"), {"elements": []})
-        client.complete(system, user)
-        client.complete(system, user)
+        # Three different questions, so the answer cache cannot serve the third one for free.
+        client.complete(system, user + "\n1")
+        client.complete(system, user + "\n2")
         with self.assertRaises(LLMError):
-            client.complete(system, user)
+            client.complete(system, user + "\n3")
         self.assertTrue(client.budget_exhausted)
         self.assertFalse(client.ready)
+
+    def test_the_same_question_twice_is_answered_from_memory(self):
+        """A free key cannot pay twice for a prompt it has already had answered in this run."""
+        client = stub_client(replace(STUB_CONFIG, max_calls=1))
+        system, user = decide_messages("ExplorerAgent", persona_for("ExplorerAgent"), {"elements": []})
+        first = client.complete(system, user)
+        second = client.complete(system, user)
+        self.assertEqual(first.text, second.text)
+        self.assertEqual(client.calls, 1)
+        self.assertEqual(client.cache_hits, 1)
+        self.assertFalse(client.budget_exhausted)
 
     def test_network_failure_is_an_llm_error_not_a_crash(self):
         client = LLMClient(LLMConfig(provider="openai_compatible", model="x", base_url="http://127.0.0.1:9/v1",

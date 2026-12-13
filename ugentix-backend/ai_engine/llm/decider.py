@@ -72,7 +72,8 @@ class LLMDecider:
             return None
         try:
             data = self.client.complete_json(*decide_messages(self.agent_type, self.persona,
-                                                              self._payload(objective, state)))
+                                                              self._payload(objective, state)),
+                                             purpose="agent_step")
         except LLMError:
             return None
         return self.build_reply(data, state.get("elements") or [])
