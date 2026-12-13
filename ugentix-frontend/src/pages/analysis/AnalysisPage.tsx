@@ -26,23 +26,44 @@ function Unavailable({ what, why }: { what: string; why?: string }) {
 const List = ({ items }: { items?: string[] }) => (items && items.length ? <ul>{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="an-muted">None recorded.</p>);
 
 /* --------------------------------------------------------------------------------------------- progress */
-function ProgressView({ p, onStop }: { p: Progress; onStop: () => void }) {
+function ProgressView({ p, onStop, ar = false }: { p: Progress; onStop: () => void; ar?: boolean }) {
+  const STATUS_AR: Record<string, string> = {
+    completed: 'خلص', running: 'شغال', failed: 'وقف', stopped: 'وقف', queued: 'في الطابور',
+    unavailable: 'ما اشتغلش', partial: 'جزئي', pending: 'لسه',
+  };
   return (
     <div className="an-grid">
-      <Section title="Analysis in progress" note="Every line below is something the backend actually did. There are no estimated percentages.">
+      <Section
+        title={ar ? 'الفحص شغال' : 'Analysis in progress'}
+        note={ar
+          ? 'كل سطر هنا حاجة السيرفر عملها فعلاً. مفيش نسب تقديرية.'
+          : 'Every line below is something the backend actually did. There are no estimated percentages.'}
+      >
         {p.pipeline.stages.map((s) => (
           <div className="an-stage" key={s.key}>
             <span className={`an-dot ${s.status}`} aria-hidden="true" />
             <div style={{ flex: 1 }}>
-              <strong>{s.label}</strong> <Badge tone={TONE[s.status] ?? 'neutral'}>{s.status}</Badge>
-              {s.detail && <div className="an-muted">{s.detail}</div>}
+              <strong>{ar ? (STAGE_AR[s.key] ?? s.label) : s.label}</strong>{' '}
+              <Badge tone={TONE[s.status] ?? 'neutral'}>{ar ? (STATUS_AR[s.status] ?? s.status) : s.status}</Badge>
+              {(ar ? ((s as { detail_ar?: string }).detail_ar || s.detail) : s.detail) && (
+                <div className="an-muted">{ar ? ((s as { detail_ar?: string }).detail_ar || s.detail) : s.detail}</div>
+              )}
               {s.error && <div className="an-muted" style={{ color: 'var(--color-danger)' }}>{s.error}</div>}
-              {s.hint && <div className="an-hint">What to do: {s.hint}</div>}
+              {(ar ? ((s as { hint_ar?: string }).hint_ar || s.hint) : s.hint) && (
+                <div className="an-hint">
+                  {ar ? 'تعملي إيه: ' : 'What to do: '}
+                  {ar ? ((s as { hint_ar?: string }).hint_ar || s.hint) : s.hint}
+                </div>
+              )}
             </div>
           </div>
         ))}
-        <p className="an-muted">{p.steps_recorded} browser steps recorded · {p.issues_so_far} issue rows so far</p>
-        <Button variant="secondary" onClick={onStop}>Stop analysis</Button>
+        <p className="an-muted">
+          {ar
+            ? `${p.steps_recorded} خطوة مسجلة في المتصفح · ${p.issues_so_far} مشكلة لحد دلوقتي`
+            : `${p.steps_recorded} browser steps recorded · ${p.issues_so_far} issue rows so far`}
+        </p>
+        <Button variant="secondary" onClick={onStop}>{ar ? 'وقّفي الفحص' : 'Stop analysis'}</Button>
       </Section>
       <Section title="Live events">
         <div className="an-events" role="log" aria-live="polite">
@@ -481,7 +502,14 @@ export function AnalysisPage() {
   const parentShots = useMemo(() => undefined, []);
   if (error) return <div className="page"><ErrorState message={error} onRetry={() => window.location.reload()} /></div>;
   if (!prog) return <div className="page"><LoadingState label="Loading analysis…" /></div>;
-  if (prog.status === 'queued' || prog.status === 'running') return <div className="page"><h1>Analysing your product</h1><ProgressView p={prog} onStop={() => analysisService.stop(id)} /></div>;
+  if (prog.status === 'queued' || prog.status === 'running') {
+    return (
+      <div className="page">
+        <h1>{ar ? 'بنفحص موقعك دلوقتي' : 'Analysing your product'}</h1>
+        <ProgressView p={prog} onStop={() => analysisService.stop(id)} ar={ar} />
+      </div>
+    );
+  }
   if (!detail) return <div className="page"><LoadingState label="Preparing the dashboard…" /></div>;
   const failedStage = detail.pipeline.stages.find((s) => s.key === 'test' && s.status === 'failed');
   const dossiersForStory = arr(detail.analysis?.dossiers);

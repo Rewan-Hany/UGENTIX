@@ -59,9 +59,32 @@ def _intel(sim: Simulation) -> dict:
     return summary.get("intelligence") or {}
 
 
-def _stage(key: str, label: str, status: str, detail: str = "", error: str = "", hint: str = "") -> dict:
+def _stage(key: str, label: str, status: str, detail: str = "", error: str = "", hint: str = "",
+           detail_ar: str = "", hint_ar: str = "") -> dict:
+    """One line of the run, said in English and in Arabic, so the Arabic screen never carries English."""
     return {"key": key, "label": label, "status": status, "detail": detail, "error": error, "hint": hint,
-            "started_at": None, "ended_at": None}
+            "detail_ar": detail_ar, "hint_ar": hint_ar, "started_at": None, "ended_at": None}
+
+
+def _search_provider_ready() -> bool:
+    """Is any market search provider configured? A local check of the settings, no network call."""
+    try:
+        from ai_engine.market.client import MarketIntelligence
+        client = MarketIntelligence()
+        try:
+            return client.capabilities().search_available
+        finally:
+            client.close()
+    except Exception:  # noqa: BLE001 - a broken market layer must not break the progress screen
+        return False
+
+
+AGENT_AR = {"agent_explorer": "المستكشف", "agent_goal": "صاحب الهدف", "agent_trusted": "الزائر المتشكك",
+            "agent_accessibility": "زائر يحتاج وصول أسهل", "agent_frustrated": "الزائر اللي اضايق",
+            "agent_impatient": "الزائر المستعجل", "agent_curious": "الزائر الفضولي", "agent_skeptic": "الزائر المتشكك",
+            "agent_mobile": "زائر الموبايل", "agent_beginner": "الزائر الجديد"}
+AGENT_STATE_AR = {"active": "شغال", "waiting": "مستني", "done": "خلّص", "completed": "خلّص", "failed": "وقف",
+                  "stopped": "وقف", "queued": "في الطابور"}
 
 
 def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
@@ -79,34 +102,59 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
 
     stages = []
     stages.append(_stage("understand", STAGE_LABELS[0][1], DONE if pages else (RUNNING if run_status == RUNNING else FAILED),
-                         detail=f"{len(pages)} page(s) read" if pages else ""))
+                         detail=f"{len(pages)} page(s) read" if pages else "",
+                         detail_ar=f"اتقرت {len(pages)} صفحة" if pages else ""))
+    agents = sim.agent_run_status or {}
     stages.append(_stage("test", STAGE_LABELS[1][1], run_status,
-                         detail=", ".join(f"{k}: {v}" for k, v in (sim.agent_run_status or {}).items())))
+                         detail=", ".join(f"{k}: {v}" for k, v in agents.items()),
+                         detail_ar="، ".join(f"{AGENT_AR.get(k, k)}: {AGENT_STATE_AR.get(str(v), v)}" for k, v in agents.items())))
     stages.append(_stage("issues", STAGE_LABELS[2][1], DONE if issues else (RUNNING if run_status == RUNNING else DONE),
-                         detail=f"{len(issues)} issue row(s), {summary.get('finding_count', 0)} distinct finding(s)"))
+                         detail=f"{len(issues)} issue row(s), {summary.get('finding_count', 0)} distinct finding(s)",
+                         detail_ar=f"{len(issues)} مشكلة مسجلة، و{summary.get('finding_count', 0)} نتيجة مختلفة"))
     stages.append(_stage("evidence", STAGE_LABELS[3][1], DONE if shots else (RUNNING if run_status == RUNNING else UNAVAILABLE),
-                         detail=f"{shots} screenshot(s) stored" if shots else "no screenshot was captured"))
+                         detail=f"{shots} screenshot(s) stored" if shots else "no screenshot was captured",
+                         detail_ar=f"{shots} صورة محفوظة" if shots else "ما اتاخدتش صورة في الجولة دي"))
+    market_done = market.get("status") == "computed"
+    provider_ready = _search_provider_ready() if not market_done else True
+    if market_done:
+        market_hint = market_hint_ar = ""
+    elif provider_ready:
+        market_hint = "A search provider is set up, but this run's search returned too few sources. Run the market search again from its tab."
+        market_hint_ar = "البحث مضبوط على مفتاحك، بس الجولة دي رجّعت مصادر قليلة. جرّبي البحث تاني من تاب أبحاث السوق."
+    else:
+        market_hint = "No search provider is set up. Put a Gemini key in the settings file (GEMINI_API_KEY) and market research runs on it."
+        market_hint_ar = "مفيش مزوّد بحث مضبوط. حطي مفتاح Gemini في ملف الإعدادات (GEMINI_API_KEY) وأبحاث السوق هتشتغل عليه."
     stages.append(_stage("market", STAGE_LABELS[4][1], market.get("status") or UNAVAILABLE,
                          detail=f"{len(market.get('evidence') or [])} evidence item(s) with a source",
-                         error="",
-                         hint="" if market.get("status") == "computed" else "Configure a search provider (Tavily or Gemini grounding)."))
+                         detail_ar=f"{len(market.get('evidence') or [])} مصدر بمصدره",
+                         error="", hint=market_hint, hint_ar=market_hint_ar))
     stages.append(_stage("customers", STAGE_LABELS[5][1], DONE if segments else UNAVAILABLE,
                          detail=f"{len(segments)} segment(s) from the retrieved evidence" if segments else "no segments were derived",
-                         hint="" if segments else "Segments need retrieved market evidence."))
+                         detail_ar=f"{len(segments)} مجموعة عملاء من المصادر اللي اتقرت" if segments else "ما طلعتش مجموعات",
+                         hint="" if segments else "Segments need retrieved market evidence.",
+                         hint_ar="" if segments else "المجموعات محتاجة مصادر من بحث السوق، والبحث لسه ما رجّعش حاجة."))
     stages.append(_stage("marketing", STAGE_LABELS[6][1], strategy.get("status") or UNAVAILABLE,
                          detail=(f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} evidence-linked proposal(s)"
                                  if strategy.get("status") in ("computed", "partial") else "the plan could not be written in this run"),
+                         detail_ar=(f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} اقتراح مربوط بمصدر"
+                                    if strategy.get("status") in ("computed", "partial") else "الخطة ما اتكتبتش في الجولة دي"),
                          error="",
-                         hint="" if strategy.get("status") in ("computed", "partial") else "The plan needs a model call and market evidence."))
+                         hint="" if strategy.get("status") in ("computed", "partial") else "The plan needs a model call and market evidence.",
+                         hint_ar="" if strategy.get("status") in ("computed", "partial") else "الخطة محتاجة مصادر من بحث السوق، وبعدها الموديل يكتبها."))
     stages.append(_stage("growth", STAGE_LABELS[7][1], DONE if (plan.get("market_effect") or {}).get("reason") else UNAVAILABLE,
-                         detail=str((plan.get("market_effect") or {}).get("reason") or "")))
+                         detail=str((plan.get("market_effect") or {}).get("reason") or ""),
+                         detail_ar="اتحسب أثر السوق على ترتيب الإصلاحات" if (plan.get("market_effect") or {}).get("reason") else ""))
     stages.append(_stage("plan", STAGE_LABELS[8][1], DONE if plan.get("status") == "computed" else (plan.get("status") or UNAVAILABLE),
                          detail=f"{len(plan.get('selected') or [])} fix(es) inside the budget" if plan else "",
-                         hint="" if plan else "The plan needs at least one finding."))
+                         detail_ar=f"{len(plan.get('selected') or [])} إصلاح داخل الميزانية" if plan else "",
+                         hint="" if plan else "The plan needs at least one finding.",
+                         hint_ar="" if plan else "الخطة محتاجة مشكلة واحدة على الأقل."))
     stages.append(_stage("roadmap", STAGE_LABELS[9][1], DONE if plan.get("selected") else UNAVAILABLE,
-                         detail=f"{len(plan.get('selected') or [])} ordered action(s)" if plan.get("selected") else ""))
+                         detail=f"{len(plan.get('selected') or [])} ordered action(s)" if plan.get("selected") else "",
+                         detail_ar=f"{len(plan.get('selected') or [])} خطوة مرتبة" if plan.get("selected") else ""))
     stages.append(_stage("report", STAGE_LABELS[10][1], DONE if has_report(sim) else (RUNNING if run_status == RUNNING else PENDING),
-                         detail="report stored" if has_report(sim) else ""))
+                         detail="report stored" if has_report(sim) else "",
+                         detail_ar="التقرير محفوظ" if has_report(sim) else ""))
     retest = summary.get("retest")
     stages.append(_stage("retest", STAGE_LABELS[11][1], DONE if retest else PENDING,
                          detail=f"{retest['summary']['fixed']} fixed, {retest['summary']['unresolved']} still present" if retest else "not run yet"))

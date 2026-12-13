@@ -48,3 +48,10 @@
 .an-behind { border-radius: 16px; background: #fff; border: 1px solid var(--color-border, #e6e6f0); padding: var(--space-3) var(--space-4); }
 .an-behind > summary { cursor: pointer; font-weight: 600; color: var(--color-brand-strong); }
 .an-behind__body { margin-top: var(--space-4); }
+
+/* A long unbroken string (a URL, an English error from a provider) must never widen the page: in an RTL layout
+   that pushes the content off the left edge and leaves a band of empty space beside the sidebar. */
+.an-grid, .an-stage, .an-stage > div { min-width: 0; }
+.an-stage { overflow-wrap: anywhere; }
+.an-muted, .an-hint, .an-events, .an-events div { overflow-wrap: anywhere; word-break: break-word; }
+.an-grid.cols-2, .an-grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
