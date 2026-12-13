@@ -109,3 +109,13 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
     link_to: Mapped[str] = mapped_column(String(200), default="")
+
+
+class AnalysisArabic(Base):
+    """The analysis written again in Arabic, kept so the copy is written once per run and not on every page load."""
+    __tablename__ = "analysis_arabic"
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("simulations.simulation_id", ondelete="CASCADE"),
+                                             primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), default="composed")  # model | composed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

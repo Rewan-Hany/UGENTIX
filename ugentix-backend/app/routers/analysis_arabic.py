@@ -1,0 +1,305 @@
+"""The analysis, said in Arabic.
+
+The engine writes its analysis in English because that is the language of the models and of the evidence it reads.
+The person who paid for the run is not reading English, and a screen that only holds a sentence and a folded table
+is not an answer. So this module writes the same analysis again, in Arabic, for the reader: what was found, who it
+affects, what to do first, in short warm sentences with the numbers inside them.
+
+Two paths, one shape:
+
+* the model writes it (``source: "model"``) from a compact digest of what the run actually recorded, and every
+  number it may use is in that digest;
+* if no model is configured or the call fails, a deterministic composer says the same thing from the counts and the
+  defect codes (``source: "composed"``), so a panel is never empty and never invents a number.
+
+The result is cached per analysis in ``analysis_arabic`` so the copy is written once, not on every page load.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..deps import current_user
+from ..models import AnalysisArabic, Simulation, User
+from ..services.data import get_sim
+from .analyses import _app_for, _detail, _issues
+
+router = APIRouter(prefix="/api", tags=["analyses"])
+log = logging.getLogger("ugentix")
+
+SECTION_KEYS = ("overview", "customers", "findings", "plan", "marketing", "retest")
+
+SECTION_TITLES = {
+    "overview": "منتجك",
+    "customers": "عملاؤك",
+    "findings": "المشاكل والحلول",
+    "plan": "خطة الإصلاح",
+    "marketing": "خطة التسويق",
+    "retest": "إعادة الاختبار",
+}
+
+#: What a defect code means to a person, in Arabic. Used by the composed fallback and as a hint to the model.
+CODE_AR = {
+    "incomplete_goal": "زائر وقف قبل ما يوصل للي كان بيحاول يعمله",
+    "goal_not_completed": "زائر ما قدرش يخلص الهدف اللي بدأه",
+    "missing_label": "حقل مكتوب جنبه إيه المطلوب منه، لكن من غير تسمية واضحة",
+    "inputs_unlabeled": "حقول من غير تسمية، فقارئ الشاشة ما بيعرفش يقول إيه المطلوب",
+    "controls_unnamed": "أزرار أو روابط من غير اسم، فمش واضح هي بتعمل إيه",
+    "images_missing_alt": "صور من غير نص بديل، فمش بتتوصف لقارئ الشاشة",
+    "no_h1": "الصفحة من غير عنوان رئيسي، فترتيب المحتوى مش واضح",
+    "broken_link": "رابط مش شغال",
+    "dead_click": "زائر دوس على حاجة وما حصلش حاجة",
+    "slow_page": "الصفحة بطيئة، والزائر بيستنى",
+    "confusing_navigation": "التنقل مش واضح، والزائر بيتوه",
+    "form_error": "فورم بيرفض المدخلات من غير ما يقول السبب",
+    "unclear_cta": "زر الأكشن الرئيسي مش بيقول هو بيعمل إيه",
+    "contrast": "نص مش مقروء على خلفيته",
+    "mixed_content": "ملف غير آمن، والمتصفح بيحجبه",
+    "js_error": "خطأ في الصفحة بيوقف جزء منها",
+}
+
+
+def _host(url: str | None) -> str:
+    if not url:
+        return ""
+    try:
+        from urllib.parse import urlparse
+
+        return (urlparse(url).hostname or "").replace("www.", "")
+    except Exception:  # pragma: no cover - a malformed URL is shown as it was stored
+        return url
+
+
+_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+
+def _ar_digits(text: str) -> str:
+    """The reader's own numerals: an Arabic sentence with 82 in it reads as a foreign number."""
+    return text.translate(_DIGITS)
+
+
+def _num(n: int | float | None) -> str:
+    return "—" if n is None else _ar_digits(str(n))
+
+
+def _digest(detail: dict) -> dict:
+    """Everything the model is allowed to talk about, in the smallest form that still means something."""
+    a = detail.get("analysis") or {}
+    dossiers = a.get("dossiers") or []
+    findings = []
+    for d in dossiers[:10]:
+        findings.append({
+            "code": d.get("code") or d.get("category") or "",
+            "page": _host(d.get("page_url")),
+            "severity": d.get("severity"),
+            "what_happened": (d.get("explanation") or "")[:220],
+            "impact": (d.get("user_impact") or "")[:160],
+        })
+    icp = a.get("icp") or {}
+    segments = []
+    for s in (icp.get("segments") or [])[:3]:
+        segments.append({
+            "rank": s.get("rank"),
+            "label": s.get("label"),
+            "confidence": s.get("confidence"),
+            "needs": (s.get("needs") or [])[:3],
+            "pains": (s.get("pain_points") or [])[:3],
+            "use_cases": (s.get("use_cases") or [])[:3],
+        })
+    st = a.get("strategy") or {}
+    marketing = []
+    for key, rows in list((st.get("sections") or {}).items())[:4]:
+        marketing.append({"heading": st.get("headings", {}).get(key, key),
+                          "rows": [str(r.get("text", ""))[:140] for r in (rows or [])[:2]]})
+    plan = a.get("plan") or {}
+    sc = plan.get("unconstrained") or {}
+    actions = [{"title": x.get("title"), "hours": x.get("effort_hours"), "impact": x.get("impact")}
+               for x in (sc.get("selected") or [])[:5]]
+    return {
+        "site": _host(detail.get("target_url")),
+        "product_name": detail.get("application_name"),
+        "health": detail.get("health_score"),
+        "issues": detail.get("issue_count"),
+        "findings": findings,
+        "segments": segments,
+        "marketing": marketing,
+        "plan": {"actions": actions,
+                 "total_hours": (plan.get("inputs") or {}).get("total_estimated_hours"),
+                 "scenario": sc.get("label")},
+        "retest": bool(detail.get("is_retest")),
+        "has_market": bool((a.get("evidence") or [])),
+    }
+
+
+SYSTEM = """انت كاتب محتوى عربي مصري بسيط ودافئ، بتكتب لصاحب مشروع مش تقني خالص.
+قواعدك:
+- عربي بسيط، جمل قصيرة، كلام ودود زي ما حد بيشرح لصاحبه.
+- ممنوع أي كلمة إنجليزية أو مصطلحات تقنية (ممنوع: pipeline، detector، coverage، heuristic، solver).
+- الأرقام اللي بتستخدمها لازم تكون موجودة في البيانات اللي جاية لك. ممنوع تخترع رقم.
+- كل نقطة جملة واحدة قصيرة، وبتحكي للقارئ هو يعمل إيه أو يعني إيه.
+- لو قسم مفيش فيه بيانات كفاية، اكتب جملة واحدة تقول كده وتقول القارئ يعمل إيه، ومتخترعش محتوى.
+- رجّع JSON بس، من غير أي كلام حواليه."""
+
+USER_TEMPLATE = """دي نتيجة فحص موقع: {digest}
+
+اكتب المحتوى العربي للأقسام دي، كل قسم: title (عنوان قصير)، intro (جملة أو جملتين)، points (من ٣ لـ ٥ جمل قصيرة):
+- overview: المنتج بيعمل إيه ولمين، والصحة العامة بالأرقام.
+- customers: مين أكتر واحد ممكن يستفيد، وليه، وإيه اللي بيدوّر عليه.
+- findings: أهم المشاكل اللي اتلاقت، وإيه اللي بتعمله للزائر، وأول حاجة تصلحها.
+- plan: إيه اللي تعمله الأول، وكام وقت تقريبًا، وليه الترتيب ده.
+- marketing: الكلام اللي تقوله، وفين تقوله، عشان الناس تعرف المنتج.
+- retest: إزاي تعرف إن الوضع اتحسن بعد الإصلاح.
+
+الشكل المطلوب بالظبط:
+{{"sections":[{{"key":"overview","title":"...","intro":"...","points":["...","..."]}}]}}"""
+
+
+def _composed(detail: dict) -> dict:
+    """The same sections from counts and codes, for when there is no model to ask."""
+    a = detail.get("analysis") or {}
+    dossiers = a.get("dossiers") or []
+    issues = detail.get("issue_count") or len(dossiers)
+    health = detail.get("health_score")
+    site = _host(detail.get("target_url"))
+    high = sum(1 for d in dossiers if d.get("severity") == "high")
+    sections: list[dict[str, Any]] = []
+
+    sections.append({
+        "key": "overview",
+        "title": SECTION_TITLES["overview"],
+        "intro": f"موقع {site} واخد {_num(health)} من ١٠٠ في آخر فحص، وفيه {_num(issues)} حاجة بتوقّف الزائر.",
+        "points": [p for p in [
+            f"منها {_num(high)} حاجة خطيرة، والباقي بسيط وينفع يتصلح بسرعة." if high else "مفيش مشاكل خطيرة مسجلة في الجولة دي.",
+            "الفحص بيمشي على الموقع زي زائر حقيقي، وبيسجّل كل خطوة وقفت في طريقه.",
+        ] if p],
+    })
+
+    first = dossiers[0] if dossiers else None
+    if first:
+        code = first.get("code") or first.get("category") or ""
+        sections.append({
+            "key": "findings",
+            "title": SECTION_TITLES["findings"],
+            "intro": f"لقينا {_num(len(dossiers))} مشكلة في المتصفح، وأهمها في صفحة {_host(first.get('page_url'))}.",
+            "points": [f"{CODE_AR.get(code, 'مشكلة محتاجة مراجعة')}." ] +
+                      [f"{CODE_AR.get(d.get('code') or d.get('category') or '', 'مشكلة محتاجة مراجعة')} في صفحة {_host(d.get('page_url'))}."
+                       for d in dossiers[1:5]],
+        })
+    else:
+        sections.append({"key": "findings", "title": SECTION_TITLES["findings"],
+                         "intro": "الجولة دي ما سجّلتش مشاكل في المتصفح.",
+                         "points": ["جرّب تشغّل فحص جديد على صفحة تانية، عشان تشوف الصورة كاملة."]})
+
+    segments = (a.get("icp") or {}).get("segments") or []
+    if segments:
+        s = segments[0]
+        sections.append({
+            "key": "customers", "title": SECTION_TITLES["customers"],
+            "intro": f"أكتر واحد ممكن يستفيد من منتجك هو الزائر اللي بيدوّر على {', '.join((s.get('use_cases') or ['حل سريع'])[:2])}.",
+            "points": [f"لقينا {_num(len(segments))} نوع عميل محتمل، وده أقواهم.",
+                       "الترتيب مبني على اللي شفناه في الموقع، ومحتاج تتأكد منه بكلام مع عملاء حقيقيين."],
+        })
+    else:
+        sections.append({"key": "customers", "title": SECTION_TITLES["customers"],
+                         "intro": "الجولة دي ما حددتش عملاء محتملين.",
+                         "points": ["الجزء ده بيحتاج مصادر من السوق، وشغّله تاني لما تكون المصادر متاحة."]})
+
+    plan = a.get("plan") or {}
+    sc = plan.get("unconstrained") or {}
+    selected = sc.get("selected") or []
+    if selected:
+        hours = sum(float(x.get("effort_hours") or 0) for x in selected)
+        sections.append({
+            "key": "plan", "title": SECTION_TITLES["plan"],
+            "intro": f"الخطة فيها {_num(len(selected))} خطوة، ومجموع الوقت التقديري حوالي {_num(round(hours, 1))} ساعة.",
+            "points": [f"ابدأ بـ: {x.get('title')}." for x in selected[:3]] +
+                      ["الوقت تقديري، والترتيب مبني على اللي بيرجّع أكتر بأقل شغل."],
+        })
+    else:
+        sections.append({"key": "plan", "title": SECTION_TITLES["plan"],
+                         "intro": "الخطة ما اتحسبتش في الجولة دي.",
+                         "points": ["الخطة بتتحسب لما يكون فيه مشاكل أو خطوات تسويق مربوطة بأدلة."]})
+
+    st = (a.get("strategy") or {})
+    rows = []
+    for key, vals in list((st.get("sections") or {}).items())[:2]:
+        rows += [str(v.get("text", ""))[:120] for v in (vals or [])[:1]]
+    sections.append({
+        "key": "marketing", "title": SECTION_TITLES["marketing"],
+        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق ما اكتملتش في الجولة دي.",
+        "points": ["افتح التفاصيل التقنية تحت لو عايز تشوف مصادر كل جملة." if rows else
+                   "شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."],
+    })
+
+    sections.append({
+        "key": "retest", "title": SECTION_TITLES["retest"],
+        "intro": "بعد ما تصلّح، اعمل فحص تاني على نفس الموقع، والموقع هيقارن النتيجتين لوحده.",
+        "points": ["علّم على الحاجات اللي صلّحتها، وبعدها شغّل إعادة الاختبار.",
+                   "الفرق بين الصحة قبل وبعد هو أصدق دليل إن الشغل نفع."],
+    })
+    return {"sections": sections, "source": "composed"}
+
+
+def _tidy(text: str, host: str) -> str:
+    """The reader's numerals, and the site called "موقعك" rather than its Latin address."""
+    text = _ar_digits(text)
+    if host:
+        for variant in (f"www.{host}", host):
+            text = text.replace(variant, "موقعك")
+    return " ".join(text.split())
+
+
+def _from_model(digest: dict) -> dict | None:
+    """Ask the model for the Arabic copy. Anything that does not come back in shape is refused."""
+    try:
+        from ai_engine.llm.client import LLMClient
+
+        client = LLMClient()
+        if not client.available:
+            return None
+        result = client.complete_json(SYSTEM, USER_TEMPLATE.format(digest=json.dumps(digest, ensure_ascii=False)),
+                                      max_tokens=1800)
+        if isinstance(result, str):
+            result = json.loads(result)
+        raw = result.get("sections") if isinstance(result, dict) else None
+        if not isinstance(raw, list):
+            return None
+        clean = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key", ""))
+            if key not in SECTION_KEYS:
+                continue
+            host = str(digest.get("site") or "")
+            points = [_tidy(str(p), host) for p in (item.get("points") or []) if str(p).strip()][:6]
+            clean.append({"key": key, "title": SECTION_TITLES[key],
+                          "intro": _tidy(str(item.get("intro") or ""), host), "points": points})
+        return {"sections": clean, "source": "model"} if len(clean) >= 4 else None
+    except Exception as exc:  # noqa: BLE001 - any model failure falls back to the composed copy
+        log.warning("Arabic copy from the model failed: %s", exc)
+        return None
+
+
+@router.get("/analyses/{analysis_id}/arabic")
+def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The same analysis in Arabic, written once and kept."""
+    sim: Simulation = get_sim(db, user, analysis_id)
+    cached = db.scalar(select(AnalysisArabic).where(AnalysisArabic.analysis_id == sim.simulation_id))
+    if cached:
+        return json.loads(cached.payload)
+
+    detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
+    digest = _digest(detail)
+    payload = _from_model(digest) or _composed(detail)
+    row = AnalysisArabic(analysis_id=sim.simulation_id, payload=json.dumps(payload, ensure_ascii=False),
+                         source=payload.get("source", "composed"))
+    db.add(row)
+    db.commit()
+    return payload

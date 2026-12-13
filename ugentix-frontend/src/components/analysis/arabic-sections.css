@@ -1,0 +1,32 @@
+/* The Arabic reading of one section: warm, spaced, no tables. */
+.ar-block {
+  padding: var(--space-6);
+  border-radius: 24px;
+  background: linear-gradient(140deg, #ffffff 0%, #fbf9ff 100%);
+  border: 1px solid rgba(109, 74, 255, 0.12);
+  box-shadow: var(--shadow-xs);
+  margin-bottom: var(--space-4);
+}
+.ar-block__title { margin: 0 0 var(--space-3); font-size: var(--text-xl); color: var(--color-navy); }
+.ar-block__intro { margin: 0 0 var(--space-4); font-size: var(--text-base); line-height: 1.8; color: #33395c; }
+.ar-block__points { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.ar-block__points li {
+  position: relative;
+  padding-inline-start: 26px;
+  line-height: 1.75;
+  color: #3d4368;
+  animation: ar-point-in var(--dur-3) var(--ease-out) both;
+}
+.ar-block__points li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 0.62em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  opacity: 0.55;
+}
+@keyframes ar-point-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ar-block__points li { animation: none; } }

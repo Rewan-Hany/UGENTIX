@@ -9,6 +9,8 @@ import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { Story, FixBlock } from '../../components/ui';
+import { ArabicSections } from '../../components/analysis/ArabicSections';
+import type { ArabicSection } from '../../services/analyses';
 import { formatDateTime } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
@@ -407,6 +409,14 @@ const TAB_LEAD: Record<string, string> = {
   retest: 'افحص تاني بعد الإصلاحات، وشوف الفرق بالأرقام.',
 };
 
+/* Which Arabic section belongs to which tab. Tabs that have no Arabic section of their own keep the lead line
+   and the technical fold, so no panel is ever a blank card. */
+const TAB_SECTION: Record<string, string> = {
+  summary: 'overview', overview: 'overview', health: 'overview',
+  issues: 'findings', icp: 'customers', simulation: 'customers',
+  plan: 'plan', roadmap: 'plan', marketing: 'marketing', growth: 'marketing', retest: 'retest',
+};
+
 const STAGE_AR: Record<string, string> = {
   understand: 'فهم المنتج', test: 'الاختبار في متصفح حقيقي', issues: 'اكتشاف المشاكل', evidence: 'جمع الأدلة',
   market: 'أبحاث السوق', customers: 'تحديد العملاء', marketing: 'خطة التسويق', growth: 'فرص النمو',
@@ -442,8 +452,17 @@ export function AnalysisPage() {
   // stays in memory: rewriting the query string remounted the panel and lost the reader's place.
   const setTab = (next: string) => setTabState(next);
   const [marked, setMarked] = useState<Set<string>>(new Set());
+  const [arabic, setArabic] = useState<ArabicSection[]>([]);
   const [open, setOpen] = useState<{ shot: Shot; before?: Shot } | null>(null);
   const load = useCallback(async () => { try { setDetail(await analysisService.get(id)); } catch (e) { setError(getServiceErrorMessage(e)); } }, [id]);
+
+  // The Arabic reading of this run: written once on the server, then shown as the section a person actually reads.
+  useEffect(() => {
+    if (!ar) { setArabic([]); return; }
+    let alive = true;
+    analysisService.arabic(id).then((r) => { if (alive) setArabic(r.sections ?? []); }).catch(() => { if (alive) setArabic([]); });
+    return () => { alive = false; };
+  }, [id, ar]);
 
   useEffect(() => {
     let alive = true; let timer: number | undefined;
@@ -470,6 +489,7 @@ export function AnalysisPage() {
   const count = (n: number) => new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US').format(n);
   const found = detail.issue_count || dossiersForStory.length;
 
+  const arSection = arabic.find((x) => x.key === (TAB_SECTION[tab] ?? ''));
   const tabBody = (
     <>
           {tab === 'summary' && <Summary d={detail} go={setTab} onOpen={(s) => setOpen({ shot: s })} />}
@@ -509,8 +529,13 @@ export function AnalysisPage() {
         </Alert>))}
       <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
       <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>
-        {ar && <p className="an-lead">{TAB_LEAD[tab] ?? ''}</p>}
-        {ar ? <Behind label="شوف التفاصيل التقنية">{tabBody}</Behind> : tabBody}
+        {ar && !arSection && <p className="an-lead">{TAB_LEAD[tab] ?? ''}</p>}
+        {ar ? (
+          <>
+            {arSection && <ArabicSections section={arSection} />}
+            <Behind label="شوف التفاصيل التقنية">{tabBody}</Behind>
+          </>
+        ) : tabBody}
       </div>
       {open && <EvidenceViewer shot={open.shot} before={open.before ?? parentShots} onClose={() => setOpen(null)} />}
     </div>

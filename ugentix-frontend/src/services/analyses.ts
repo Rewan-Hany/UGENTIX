@@ -7,6 +7,7 @@ export interface AnalysisItem {
   analysis_id: string; application_name: string; target_url: string; status: string; started_at: string | null; ended_at: string | null;
   issue_count: number; health_score: number | null; parent_analysis_id: string | null; is_retest: boolean; completeness: string | null;
 }
+export interface ArabicSection { key: string; title: string; intro: string; points: string[] }
 export interface Shot { issue_id: string; file: string; page_url?: string; label?: string; highlighted?: boolean; box?: { x: number; y: number; w: number; h: number } | null; viewport?: { width: number; height: number }; browser?: string; captured_at?: string }
 export interface Dossier {
   finding_id: string; issue_ids: string[]; title: string; explanation: string; category: string; severity: string; confidence: number; confidence_basis: string;
@@ -26,6 +27,8 @@ export interface AnalysisDetail extends AnalysisItem {
 export const analysisService = {
   list: () => api<AnalysisItem[]>('/analyses'),
   get: (id: string) => api<AnalysisDetail>(`/analyses/${id}`),
+  /** The same run written again in Arabic: short warm sentences, written once and kept on the server. */
+  arabic: (id: string) => api<{ sections: ArabicSection[]; source: string }>(`/analyses/${id}/arabic`),
   progress: (id: string) => api<Progress>(`/analyses/${id}/progress`),
   retest: (id: string, implemented_issue_ids: string[], refresh_market = false) =>
     api<{ simulation_id: string }>(`/analyses/${id}/retest`, { method: 'POST', body: { implemented_issue_ids, refresh_market } }),
