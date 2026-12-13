@@ -123,10 +123,12 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
     elif quota_hit:
         # The key is set up and the search ran, but the free allowance for web search is spent: say that, and when
         # it comes back, instead of asking her to configure something she already configured.
-        market_hint = ("The search key is set up, but its free web-search allowance is used up for now. "
-                       "It comes back on its own; run the market search again then.")
-        market_hint_ar = ("مفتاح البحث متظبط، بس الحد المجاني للبحث على الويب خلص دلوقتي. "
-                          "بيرجع لوحده، وجرّبي البحث تاني بعد ما يرجع.")
+        market_hint = ("The model key's own web search is used up and does not refill on its own. "
+                       "Market research runs on a search key instead: put one on the TAVILY_API_KEY line in the "
+                       "settings file, and the search, the customers and the marketing plan all work from it.")
+        market_hint_ar = ("البحث على الويب اللي جاي مع مفتاح الموديل خلص، ومش بيرجع لوحده. "
+                          "أبحاث السوق بتشتغل بمفتاح بحث منفصل: حطيه على السطر TAVILY_API_KEY في ملف الإعدادات، "
+                          "وساعتها البحث وتحديد العملاء وخطة التسويق كلهم هيشتغلوا منه.")
     elif provider_ready:
         market_hint = "A search provider is set up, but this run's search returned too few sources. Run the market search again from its tab."
         market_hint_ar = "البحث مضبوط على مفتاحك، بس الجولة دي رجّعت مصادر قليلة. جرّبي البحث تاني من تاب أبحاث السوق."

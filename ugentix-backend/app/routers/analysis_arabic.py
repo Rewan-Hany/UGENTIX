@@ -347,6 +347,47 @@ def _composed(detail: dict) -> dict:
     return {"sections": sections, "source": "composed"}
 
 
+def _digest_numbers(digest: dict) -> set[str]:
+    """Every number the run itself recorded, in both numeral systems, so a written sentence can be checked."""
+    import re
+    found: set[str] = set()
+
+    def walk(value) -> None:
+        if isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            found.add(str(int(value)))
+            found.add(f"{value:.1f}".rstrip("0").rstrip("."))
+        elif isinstance(value, str):
+            # Only a sentence can quote a figure. Identifiers, URLs and clock readings are not figures, and reading
+            # numbers out of them let an invented "00" pass as grounded.
+            text = value.strip()
+            if " " not in text or len(text) > 200:
+                return
+            text = re.sub(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?", " ", text)
+            text = re.sub(r"\b\d{1,2}:\d{2}(:\d{2})?\b", " ", text)
+            for token in re.findall(r"\d+(?:\.\d+)?", text):
+                found.add(token)
+
+    walk(digest)
+    arabic = {_ar_digits(n) for n in found}
+    return found | arabic
+
+
+def _numbers_are_grounded(text: str, allowed: set[str]) -> bool:
+    """False when a sentence carries a number the run never recorded: that is an invented figure."""
+    import re
+    for token in re.findall(r"[\d٠-٩]+(?:[.٫][\d٠-٩]+)?", text or ""):
+        if token in allowed or token.rstrip("0").rstrip(".") in allowed:
+            continue
+        return False
+    return True
+
+
 def _tidy(text: str, host: str) -> str:
     """The reader's numerals, and the site called "موقعك" rather than its Latin address."""
     text = _ar_digits(text)
@@ -372,6 +413,7 @@ def _from_model(digest: dict) -> dict | None:
         if not isinstance(raw, list):
             return None
         clean = []
+        allowed = _digest_numbers(digest)
         for item in raw:
             if not isinstance(item, dict):
                 continue
@@ -380,9 +422,24 @@ def _from_model(digest: dict) -> dict | None:
                 continue
             host = str(digest.get("site") or "")
             points = [_tidy(str(p), host) for p in (item.get("points") or []) if str(p).strip()][:6]
-            clean.append({"key": key, "title": SECTION_TITLES[key],
-                          "intro": _tidy(str(item.get("intro") or ""), host), "points": points})
-        return {"sections": clean, "source": "model"} if len(clean) >= 4 else None
+            intro = _tidy(str(item.get("intro") or ""), host)
+            # A number the run never recorded is an invented figure: drop that sentence rather than print it.
+            if not _numbers_are_grounded(intro, allowed):
+                intro = ""
+            points = [p for p in points if _numbers_are_grounded(p, allowed)]
+            clean.append({"key": key, "title": SECTION_TITLES[key], "intro": intro, "points": points})
+        if len(clean) < 4:
+            return None
+        # Where the model's words were dropped for carrying an invented figure, the composed copy says the same
+        # section with the run's own numbers, so the reader still gets a full, true sentence.
+        composed = {row["key"]: row for row in (_composed(digest).get("sections") or [])}
+        for row in clean:
+            if not row.get("intro") or not row.get("points"):
+                fallback = composed.get(row["key"])
+                if fallback:
+                    row["intro"] = row.get("intro") or fallback.get("intro", "")
+                    row["points"] = row.get("points") or fallback.get("points", [])
+        return {"sections": clean, "source": "model"}
     except Exception as exc:  # noqa: BLE001 - any model failure falls back to the composed copy
         log.warning("Arabic copy from the model failed: %s", exc)
         return None
