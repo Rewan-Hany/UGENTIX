@@ -167,6 +167,16 @@ def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
         ids = finding.get("issue_ids") or ([finding["finding_id"]] if finding.get("finding_id") else [])
         rows = [by_id[i] for i in ids if i in by_id]
         if not rows:
+            # The stored finding can name its issues by an id the issue rows no longer carry (a re-keyed or
+            # re-imported run). The defect code and the page still identify it, so the finding is matched that way
+            # rather than dropped: a finding that exists must not disappear from the screen.
+            code = str(finding.get("code") or "")
+            page = str(finding.get("page_url") or "")
+            rows = [i for i in issues if (not code or getattr(i, "code", "") == code)
+                    and (not page or i.page_url == page)]
+            rows = rows[:1] if rows else []
+            ids = [r.issue_id for r in rows] or ids
+        if not rows:
             continue
         first = rows[0]
         page = finding.get("page_url") or first.page_url
