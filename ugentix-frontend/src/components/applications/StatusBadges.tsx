@@ -31,6 +31,6 @@ export function ApplicationStatusBadge({ status }: { status: ApplicationStatus }
 export function SimulationStatusBadge({ status }: { status: SimulationStatus }) {
   return <Badge tone={SIM[status].tone}>{SIM[status].label}</Badge>;
 }
-export function SeverityBadge({ severity }: { severity: IssueSeverity }) {
-  return <Badge tone={SEV[severity].tone}>{SEV[severity].label}</Badge>;
+export function SeverityBadge({ severity, label }: { severity: IssueSeverity; label?: string }) {
+  return <Badge tone={SEV[severity].tone}>{label ?? SEV[severity].label}</Badge>;
 }

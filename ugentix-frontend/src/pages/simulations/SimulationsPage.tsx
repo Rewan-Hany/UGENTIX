@@ -7,6 +7,7 @@ import { formatDateTime } from '../../lib/format';
 import { errorText, simulationService } from '../../services/simulations';
 import '../../components/applications/applications.css';
 import '../../components/simulations/simulations.css';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const STATUS = [
   { value: 'queued', label: 'Queued' }, { value: 'running', label: 'Running' },
@@ -14,6 +15,8 @@ const STATUS = [
 ];
 
 export function SimulationsPage() {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const { data, error, loading, reload } = useAsyncData(() => simulationService.listSimulations(), []);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -51,12 +54,11 @@ export function SimulationsPage() {
               <div className="table-wrap">
                 <table className="data-table sim-table" style={{ minWidth: 820 }}>
                   <caption className="sr-only">Simulations</caption>
-                  <thead><tr><th scope="col">Simulation ID</th><th scope="col">Application</th><th scope="col">Start time</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                  <thead><tr><th scope="col">{ar ? 'المنتج' : 'Product'}</th><th scope="col">{ar ? 'بدأت امتى' : 'Started'}</th><th scope="col">{ar ? 'الحالة' : 'Status'}</th><th scope="col">{ar ? 'تفاصيل' : 'Details'}</th></tr></thead>
                   <tbody>
                     {visible.map((s) => (
                       <tr key={s.simulation_id}>
-                        <th scope="row">{s.simulation_id}</th>
-                        <td><Link className="link" to={`/applications/${s.application_id}`}>{s.application_name}</Link></td>
+                        <th scope="row"><Link className="link" to={`/applications/${s.application_id}`}>{s.application_name}</Link></th>
                         <td>{formatDateTime(s.started_at)}</td>
                         <td><SimulationStatusBadge status={s.simulation_status} /></td>
                         <td>

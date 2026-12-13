@@ -6,6 +6,8 @@ import { useAsyncData } from '../../hooks/useAsyncData';
 import { findingSentence } from '../../i18n/findings';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { issueService } from '../../services/issues';
+import { severityWord, typeWord, count } from '../../i18n/words';
+import { formatDateTime } from '../../lib/format';
 import { errorText } from '../../services/simulations';
 import '../../components/applications/applications.css';
 import '../../components/simulations/simulations.css';
@@ -32,7 +34,7 @@ export function IssuesPage() {
     return {
       types: uniq(rows.map((i) => [i.issue_type, label(i.issue_type)])),
       apps: uniq(rows.map((i) => [i.application_id, i.application_name])),
-      sims: uniq(rows.map((i) => [i.simulation_id, i.simulation_id])),
+      sims: uniq(rows.map((i) => [i.simulation_id, formatDateTime(i.detected_at)])),
     };
   }, [data]);
 
@@ -68,7 +70,11 @@ export function IssuesPage() {
             <Select label="Simulation" placeholder="All simulations" options={options.sims} value={f.simulation} onChange={(e) => set('simulation', e.target.value)} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-            <p className="filters__count" role="status" style={{ margin: 0 }}>Showing {visible.length} of {data.length} issues. Sorted by severity.</p>
+            <p className="filters__count" role="status" style={{ margin: 0 }}>
+              {ar
+                ? <>شايف {count(visible.length, true)} من {count(data.length, true)} مشكلة، مرتبة بالأخطر الأول.</>
+                : <>Showing {count(visible.length, false)} of {count(data.length, false)} problems, most serious first.</>}
+            </p>
             <Button variant="secondary" size="sm" disabled={!filtering} onClick={() => setParams({}, { replace: true })}>Clear filters</Button>
           </div>
           {visible.length === 0 ? (
@@ -78,15 +84,16 @@ export function IssuesPage() {
               <div className="table-wrap">
                 <table className="data-table sim-table" style={{ minWidth: 980 }}>
                   <caption className="sr-only">Issues</caption>
-                  <thead><tr><th scope="col">Issue ID</th><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Severity</th><th scope="col">Page URL</th><th scope="col">Seen by</th></tr></thead>
+                  <thead><tr><th scope="col">{ar ? 'المشكلة' : 'What went wrong'}</th><th scope="col">{ar ? 'النوع' : 'Kind'}</th><th scope="col">{ar ? 'الخطورة' : 'How bad'}</th><th scope="col">{ar ? 'الصفحة' : 'Page'}</th><th scope="col">{ar ? 'مين قابلها' : 'Who hit it'}</th></tr></thead>
                   <tbody>
                     {visible.map((i) => (
                       <tr key={i.issue_id}>
-                        <th scope="row"><Link className="link" to={`/issues/${i.issue_id}`}>{i.issue_id}</Link></th>
-                        <td>{label(i.issue_type)}</td>
-                        <td style={{ minWidth: 200 }}>{ar ? findingSentence(i.code ?? '', i.params, true, i.description) : i.description}</td>
-                        <td><SeverityBadge severity={i.severity} /></td>
-                        <td style={{ overflowWrap: 'anywhere', minWidth: 160 }}>{i.page_url}</td>
+                        <th scope="row" style={{ minWidth: 260, fontWeight: 600 }}>
+                          <Link className="link" to={`/issues/${i.issue_id}`}>{ar ? findingSentence(i.code ?? '', i.params, true, i.description) : i.description}</Link>
+                        </th>
+                        <td>{typeWord(i.issue_type, ar)}</td>
+                        <td><SeverityBadge severity={i.severity} label={severityWord(i.severity, ar)} /></td>
+                        <td style={{ overflowWrap: 'anywhere', minWidth: 140 }}><bdi dir="ltr">{i.page_url}</bdi></td>
                         <td>{i.related_agents && i.related_agents.length > 1
                           ? (ar ? `${i.related_agents.length} زائرين` : `${i.related_agents.length} visitors`)
                           : (ar ? 'زائر واحد' : 'One visitor')}</td>

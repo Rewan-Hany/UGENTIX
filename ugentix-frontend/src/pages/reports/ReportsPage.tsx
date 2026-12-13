@@ -6,13 +6,17 @@ import { useAsyncData } from '../../hooks/useAsyncData';
 import { formatDateTime } from '../../lib/format';
 import { reportService } from '../../services/reports';
 import { errorText } from '../../services/simulations';
+import { count } from '../../i18n/words';
 import '../../components/applications/applications.css';
 import '../../components/simulations/simulations.css';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const STATUS = [{ value: 'completed', label: 'Completed' }, { value: 'failed', label: 'Failed' }];
 const ISSUES = [{ value: 'with', label: 'With issues' }, { value: 'none', label: 'No issues' }];
 
 export function ReportsPage() {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const { data, error, loading, reload } = useAsyncData(() => reportService.listReports(), []);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -61,17 +65,15 @@ export function ReportsPage() {
               <div className="table-wrap">
                 <table className="data-table sim-table" style={{ minWidth: 820 }}>
                   <caption className="sr-only">Reports</caption>
-                  <thead><tr><th scope="col">Report ID</th><th scope="col">Test ID</th><th scope="col">Application</th><th scope="col">Simulation status</th><th scope="col">Generated</th><th scope="col">Findings</th><th scope="col">Action</th></tr></thead>
+                  <thead><tr><th scope="col">{ar ? 'المنتج' : 'Product'}</th><th scope="col">{ar ? 'النتيجة' : 'What came of it'}</th><th scope="col">{ar ? 'اتكتب امتى' : 'Written'}</th><th scope="col">{ar ? 'المشاكل' : 'Problems'}</th><th scope="col" /></tr></thead>
                   <tbody>
                     {visible.map((r) => (
                       <tr key={r.report_id}>
-                        <th scope="row">{r.report_id}</th>
-                        <td>{r.test_id}</td>
-                        <td><Link className="link" to={`/applications/${r.application_id}`}>{r.application_name}</Link></td>
+                        <th scope="row"><Link className="link" to={`/applications/${r.application_id}`}>{r.application_name}</Link></th>
                         <td><SimulationStatusBadge status={r.simulation_status} /></td>
                         <td>{formatDateTime(r.generated_at)}</td>
-                        <td>{r.finding_count ?? r.detected_issues.length}</td>
-                        <td><Button size="sm" variant="secondary" to={`/reports/${r.report_id}`}>View report</Button></td>
+                        <td>{ar ? `${count(r.finding_count ?? r.detected_issues.length, true)} مشكلة` : `${count(r.finding_count ?? r.detected_issues.length, false)} found`}</td>
+                        <td><Button size="sm" variant="secondary" to={`/reports/${r.report_id}`}>{ar ? 'افتح التقرير' : 'View report'}</Button></td>
                       </tr>
                     ))}
                   </tbody>

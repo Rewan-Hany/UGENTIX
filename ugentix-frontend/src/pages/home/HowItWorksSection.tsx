@@ -8,10 +8,10 @@ export function HowItWorksSection() {
     <section className="section section--soft" id="how-it-works" aria-labelledby="how-title">
       <div className="container">
         <div className="section__head">
-          <Badge tone="info">Four simple steps</Badge>
-          <h2 id="how-title" style={{ marginTop: 'var(--space-3)' }}>How It Works</h2>
+          <Badge tone="info">Four steps</Badge>
+          <h2 id="how-title" style={{ marginTop: 'var(--space-3)' }}>How it works</h2>
         </div>
-        <ol className="steps" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+        <ol className="steps reveal" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {HOW_IT_WORKS_STEPS.map((step, i) => (
             <li key={step.title}>
               <Card className="step" padding="none" style={{ height: '100%' }}>
