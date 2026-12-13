@@ -5,6 +5,7 @@ to a task queue (Celery/RQ/arq); the `SimulationEngine` interface stays the same
 """
 import logging
 import threading
+import time
 
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
@@ -123,6 +124,42 @@ def request_stop(simulation_id: str) -> bool:
     return True
 
 
+def _watch(simulation_id: str, stop: threading.Event, seconds: float, grace: float = 120.0) -> None:
+    """A run that has gone well past its own time limit is not going to finish on its own.
+
+    The engine stops between steps, so the first thing here is the same stop flag a person would set: the engine
+    ends where it is and every step that did not run is marked as not run. If the thread is wedged and never comes
+    back, the row is closed anyway after a grace period, so a screen never sits on "running" for ever.
+    """
+    if stop.wait(seconds):
+        return  # the run ended before its limit: there is nothing to watch
+    stop.set()
+    log.warning("run %s went past its time limit; asking it to stop", simulation_id)
+    deadline = time.monotonic() + max(0.0, grace)
+    db = SessionLocal()
+    try:
+        while time.monotonic() < deadline:
+            sim = db.get(Simulation, simulation_id)
+            if sim is None or sim.simulation_status != "running":
+                return
+            time.sleep(min(5.0, max(0.05, grace / 4)))
+            db.expire_all()
+        sim = db.get(Simulation, simulation_id)
+        if sim is None or sim.simulation_status != "running":
+            return
+        summary = dict(sim.report_summary or {})
+        notes = list(summary.get("notes") or [])
+        notes.append("The run did not finish inside its time limit, so it was closed here; the steps that did not "
+                     "run are marked as not run.")
+        summary["notes"] = notes
+        sim.report_summary = summary
+        flag_modified(sim, "report_summary")
+        _finish(db, sim, "failed")
+        log.warning("run %s was still running after its grace period; closed as failed", simulation_id)
+    finally:
+        db.close()
+
+
 def _run(simulation_id: str) -> None:
     db = SessionLocal()
     try:
@@ -133,6 +170,13 @@ def _run(simulation_id: str) -> None:
         db.commit()
         config = {**sim.test_configuration, "test_id": sim.test_id}
         stop = _STOP_FLAGS[simulation_id]
+        # The engine stops between steps and on its own wall clock, but nothing watches a run whose thread never
+        # comes back. This does: it asks it to stop at its limit, and closes the row if it still has not.
+        try:
+            limit = float((config.get("simulation_settings") or {}).get("timeout_seconds") or 300)
+        except (TypeError, ValueError):
+            limit = 300.0
+        threading.Thread(target=_watch, args=(simulation_id, stop, limit + 120), daemon=True).start()
         get_engine().run(config, DbSink(db, sim), stop.is_set)
         if not stop.is_set() and config.get("market_research", False):
             from ..routers.intelligence import _market, _steps, _findings
