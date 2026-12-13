@@ -8,13 +8,15 @@ import './finding-visuals.css';
  * A finding with no picture says so in one sentence rather than showing a bare card. The captions are in the
  * interface's language; the pictures carry only the mark, so nothing needs translating inside them.
  */
-export function FindingVisuals({ issueId }: { issueId: string }) {
+export function FindingVisuals({ issueId, explainMissing = false }: { issueId: string; explainMissing?: boolean }) {
   const { language } = useLanguage();
   const ar = language === 'ar';
   const [failed, setFailed] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
 
   if (failed) {
+    // In a list, a missing picture is nothing at all: the sentence belongs on the finding's own page, once.
+    if (!explainMissing) return null;
     return <p className="fv-missing">{ar ? 'مقدرناش ناخد صورة للجلسة دي، فالحكم هنا على اللي اتسجل في المتصفح.' : 'No picture was captured for this session, so this rests on what the browser recorded.'}</p>;
   }
 

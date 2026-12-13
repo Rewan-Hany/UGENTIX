@@ -1,3 +1,4 @@
+import { FindingVisuals } from '../../components/issues/FindingVisuals';
 import { EvidenceImage } from '../../components/issues/EvidenceImage';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../../components/applications/DetailLists';
@@ -54,6 +55,9 @@ export function IssueDetailsPage() {
               <div><dt>Affected page</dt><dd>{issue.page_url}</dd></div>
               <div><dt>Detected</dt><dd>{formatDateTime(issue.detected_at)}</dd></div>
             </dl>
+          </Card>
+          <Card title="The problem, and what to change">
+            <FindingVisuals issueId={data.issue.issue_id} explainMissing />
           </Card>
           <Card title="Evidence">
             {data.evidence.length === 0
