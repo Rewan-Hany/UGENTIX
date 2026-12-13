@@ -160,7 +160,11 @@ class BrowserSession:
               if (!el && kind === 'unnamed_controls') el = Array.from(document.querySelectorAll('button,a')).find(e => !(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim());
               if (!el && kind === 'failed_action') { el=document.activeElement; if (!el || el===document.body) el=document.elementFromPoint(innerWidth/2,innerHeight/2); }
               if (el) { el.dataset.ugxEvidence='1'; el.dataset.ugxEvidenceOutline=el.style.outline||''; el.style.outline='4px solid #e11d48'; el.style.outlineOffset='3px'; }
-              return el ? {markup: el.outerHTML.slice(0,1200), text: (el.innerText||el.value||el.getAttribute('aria-label')||'').slice(0,300)} : {markup:'',text:''};
+              if (!el) return {markup:'',text:''};
+              const r = el.getBoundingClientRect();
+              return {markup: el.outerHTML.slice(0,1200), text: (el.innerText||el.value||el.getAttribute('aria-label')||'').slice(0,300),
+                      box: {x: Math.round(r.x + scrollX), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height)},
+                      viewport: {width: innerWidth, height: innerHeight}};
             }""", {"selector": selector, "kind": kind})
         except Exception:
             observed = {"markup": "", "text": ""}
@@ -169,7 +173,8 @@ class BrowserSession:
             name = f"{uuid.uuid4().hex}.png"
             self.page.screenshot(path=str(self.evidence_dir / name), full_page=False, animations="disabled")
             return {"type":"screenshot", "file":name, "page_url":self.page.url, "captured_at":time.time(),
-                    "label":kind.replace("_"," "), "highlighted":bool(observed.get("markup")), **observed}
+                    "label":kind.replace("_"," "), "highlighted":bool(observed.get("markup")),
+                    "box": observed.get("box"), "viewport": observed.get("viewport"), **observed}
         except Exception:
             return None
 

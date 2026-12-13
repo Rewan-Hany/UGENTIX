@@ -1,3 +1,4 @@
+import { FindingVisuals } from '../../components/issues/FindingVisuals';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SeverityBadge } from '../../components/applications/StatusBadges';
@@ -115,6 +116,7 @@ export function IssuesPage() {
                             {times > 1 && <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{ar ? ` · اتشافت ${count(times, true)} مرة` : ` · seen ${count(times, false)} times`}</span>}
                           </Link>
                           <OriginalWording text={i.description} ar={ar} />
+                          <FindingVisuals issueId={i.issue_id} />
                         </th>
                         <td>{typeWord(i.issue_type, ar)}</td>
                         <td><SeverityBadge severity={i.severity} label={severityWord(i.severity, ar)} /></td>

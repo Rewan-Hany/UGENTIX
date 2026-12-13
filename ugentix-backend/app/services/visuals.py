@@ -54,6 +54,10 @@ def render(issue, kind: str = "evidence") -> bytes | None:
     path = EVIDENCE_ROOT / str(shot["file"])
     if not path.is_file():
         return None
+    if not shot.get("box"):
+        # A picture with no marked area is a full page nobody can read at a glance. The card says so in words
+        # instead, rather than showing it bare.
+        return None
     with Image.open(path) as raw:
         img, rect = _crop(raw.convert("RGB"), shot.get("box"), shot.get("viewport"))
 

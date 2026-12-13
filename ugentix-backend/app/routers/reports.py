@@ -111,6 +111,22 @@ def get_issue(issue_id: str, user: User = Depends(current_user), db: Session = D
     }
 
 
+@router.get("/issues/{issue_id}/visual/{kind}")
+def issue_visual(issue_id: str, kind: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The two pictures a finding carries: the marked problem, and the marked place to change."""
+    from fastapi.responses import Response
+    from ..services.visuals import render
+    if kind not in ("evidence", "fix"):
+        raise not_found("That picture does not exist.")
+    issue = db.scalar(select(Issue).where(Issue.issue_id == issue_id, Issue.user_id == user.user_id))
+    if not issue:
+        raise not_found("This issue does not exist.")
+    data = render(issue, kind)
+    if not data:
+        raise not_found("No marked picture was stored for this finding.")
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.get("/issues/{issue_id}/evidence/{filename}")
 def issue_evidence(issue_id: str, filename: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     from pathlib import Path
