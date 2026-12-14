@@ -18,16 +18,6 @@ function belongsTo(source: MarketSource, storeHost: string) {
   return !!storeHost && (domain === storeHost || domain.endsWith('.' + storeHost));
 }
 
-const topics = [
-  { ar: 'الأسعار والعروض', en: 'Prices and offers',
-    test: (item: MarketEvidence) => item.metric === 'price' || /[\d٠-٩].{0,8}(?:جنيه|ريال|EGP|SAR|AED)|[$€£]\s*\d/i.test(item.text) },
-  { ar: 'الشحن والاسترجاع والدفع', en: 'Delivery, returns and payment',
-    test: (item: MarketEvidence) => /الشحن|التوصيل|الاسترجاع|يوصل|تسليم|الدفع|delivery|shipping|refund|returns?|payment/i.test(item.text)
-      && /[\d٠-٩]|مجاني|تكلفة|عند الاستلام|أونلاين|free|fees?|cash on delivery|business days/i.test(item.text) },
-  { ar: 'آراء منشورة', en: 'Published reviews',
-    test: (item: MarketEvidence) => item.source_type === 'review' },
-];
-
 function evidenceFromEarlierServer(markdown: string): MarketEvidence[] {
   const claims = markdown.split(/^## Claims\s*$/m)[1]?.split(/^## /m)[0] ?? '';
   return claims.split('\n').flatMap((line, index) => {
@@ -45,10 +35,10 @@ function Results({ report, ar }: { report: StoreAnalysis; ar: boolean }) {
   const sources = new Map(market.sources.map((source) => [source.number, source]));
   const evidence = (market.evidence ?? evidenceFromEarlierServer(market.markdown)).filter((item) => sources.has(item.source_number));
   const externalCount = market.sources.filter((source) => !belongsTo(source, ownHost)).length;
-  const ranked = [...evidence].sort((left, right) => Number(belongsTo(sources.get(left.source_number)!, ownHost)) -
-    Number(belongsTo(sources.get(right.source_number)!, ownHost)));
-  const highlights = topics.map((topic) => ({ ...topic, items: ranked.filter(topic.test).slice(0, 3) }))
-    .filter((topic) => topic.items.length);
+  const sections = market.strategy?.sections;
+  const insights = [['market', 'السوق', 'Market'], ['icp', 'فرضية العميل المثالي', 'ICP hypothesis'],
+    ['competitors', 'المنافسون', 'Competitors'], ['positioning', 'التموضع', 'Positioning'],
+    ['channels', 'تجربة تسويقية', 'Marketing experiment']].filter(([key]) => sections?.[key]?.length);
 
   function showEvidence(item: MarketEvidence) {
     const source = sources.get(item.source_number)!;
@@ -70,11 +60,20 @@ function Results({ report, ar }: { report: StoreAnalysis; ar: boolean }) {
       {evidence.length > 0 && externalCount === 0 && <Alert tone="info">{ar
         ? 'الأدلة المتاحة منشورة على موقع المتجر نفسه. أضيفي رابط منافس أو مصدر مراجعات علشان المقارنة.'
         : 'The available evidence comes from the store itself. Add a competitor or review link for a comparison.'}</Alert>}
-      {highlights.length > 0
-        ? <div className="market-topics">{highlights.map(({ ar: title, en, items }) => <section key={en}>
-          <h3>{ar ? title : en}</h3><ul className="market-evidence">{items.map(showEvidence)}</ul>
-        </section>)}</div>
-        : <p>{ar ? 'مفيش أسعار أو شروط خدمة أو تقييمات واضحة في الأدلة المتاحة.' : 'The available evidence contains no clear prices, service terms, or reviews.'}</p>}
+      {insights.length ? insights.map(([key, title, en]) => <section key={key}>
+        <h3>{ar ? title : en}</h3>
+        {sections?.[key].map((row, i) => <article key={i}>
+          <strong>{row.text}</strong>
+          {row.quote && <blockquote dir="auto">{row.quote}</blockquote>}
+          <p>{row.why}</p>
+          {row.trigger && <p>{row.trigger} · {row.barrier}</p>}
+          {row.message && <p>{row.message} · {row.control}</p>}
+          <p>{row.action}</p><p>{row.measure}</p>
+          <details><summary>{ar ? 'الدليل' : 'Evidence'}</summary>
+            <ul>{evidence.filter(e => row.evidence_ids.includes(String(e.id))).map(showEvidence)}</ul>
+          </details>
+        </article>)}
+      </section>) : <p>{ar ? 'لا يوجد تحليل موثّق حتى الآن. راجعي المصادر وحالة المزوّدين.' : 'No supported analysis yet. Check the sources and providers.'}</p>}
       {evidence.length > 0 && <details className="ux-details">
         <summary>{ar ? 'كل النصوص المستخرجة' : 'All extracted passages'}</summary>
         <ul className="market-evidence">{evidence.map(showEvidence)}</ul>

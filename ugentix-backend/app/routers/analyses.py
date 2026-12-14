@@ -126,14 +126,8 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
     if market_done:
         market_hint = market_hint_ar = ""
     elif quota_hit:
-        # The key is set up and the search ran, but the free allowance for web search is spent: say that, and when
-        # it comes back, instead of asking her to configure something she already configured.
-        market_hint = ("The model key's own web search is used up and does not refill on its own. "
-                       "Market research runs on a search key instead: put one on the TAVILY_API_KEY line in the "
-                       "settings file, and the search, the customers and the marketing plan all work from it.")
-        market_hint_ar = ("البحث على الويب اللي جاي مع مفتاح الموديل خلص، ومش بيرجع لوحده. "
-                          "أبحاث السوق بتشتغل بمفتاح بحث منفصل: حطيه على السطر TAVILY_API_KEY في ملف الإعدادات، "
-                          "وساعتها البحث وتحديد العملاء وخطة التسويق كلهم هيشتغلوا منه.")
+        market_hint = "Search reached a provider limit. Check the backup key or add direct sources."
+        market_hint_ar = "البحث وصل لحد استخدام المزوّد. راجعي المفتاح الاحتياطي أو ضيفي روابط المصادر."
     elif provider_ready:
         market_hint = "A search provider is set up, but this run's search returned too few sources. Run the market search again from its tab."
         market_hint_ar = "البحث مضبوط على مفتاحك، بس الجولة دي رجّعت مصادر قليلة. جرّبي البحث تاني من تاب أبحاث السوق."
@@ -378,8 +372,7 @@ def _analysis_block(sim: Simulation, issues: list[Issue], target_url: str = "") 
     by_evidence = {e["id"]: e for e in evidence if e.get("id")}
     independent_ids = {key for key, e in by_evidence.items()
                        if e.get("verified") and not same_site(e.get("url") or "", target)}
-    segments = [r for r in market.get("icps") or [] if r.get("evidence_ids")
-                and all(key in independent_ids for key in r["evidence_ids"])]
+    # Retrieval clusters are not customer profiles. Only the research model supplies hypotheses.
     verified = [e for e in evidence if e.get("verified")]
     first_party = [e for e in verified if same_site(e.get("url") or "", target)]
     competitors = [r for r in market.get("competitors") or [] if r.get("evidence_ids")
@@ -450,11 +443,12 @@ def _analysis_block(sim: Simulation, issues: list[Issue], target_url: str = "") 
             "verified_pages": len({e.get("url") for e in verified}),
             "first_party_pages": len({e.get("url") for e in first_party}),
             "independent_pages": len({by_evidence[key].get("url") for key in independent_ids}),
-            "buyer_pages": market.get("buyer_source_count"),
+            "buyer_pages": len({by_evidence[r["quote_id"]]["url"] for r in icp_rows
+                                if r.get("quote_id") in independent_ids}),
         },
-        "icp": {"status": "computed" if segments or icp_rows else "unavailable",
-                "segments": segments, "hypotheses": icp_rows,
-                "reason_code": None if segments or icp_rows else ("no_independent_sources" if not independent_ids else "insufficient_buyer_evidence")},
+        "icp": {"status": "computed" if icp_rows else "unavailable",
+                "segments": [], "hypotheses": icp_rows,
+                "reason_code": None if icp_rows else ("no_independent_sources" if not independent_ids else "insufficient_buyer_evidence")},
         "strategy": strategy,
         "plan": {"status": plan.get("status"), "roadmap": roadmap, "totals": plan.get("totals"),
                  "constraints": plan.get("constraints"), "sensitivity": plan.get("sensitivity"),
@@ -577,15 +571,18 @@ def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depen
         proposed = build(name, target, market["evidence"], findings, plan, question=query)
         old_strategy = intel.get("strategy") or {}
         strategy = proposed
-        if any((old_strategy.get("sections") or {}).values()):
+        if not evidence and any((old_strategy.get("sections") or {}).values()):
             if any((proposed.get("sections") or {}).values()):
                 strategy = {**proposed, "retained_sections": [k for k, v in old_strategy["sections"].items() if v and not proposed["sections"].get(k)], "sections": {**old_strategy["sections"], **{
                     key: rows for key, rows in proposed["sections"].items() if rows
                 }}}
             else:
                 strategy = {**old_strategy, "refresh_failure": proposed.get("reason_code")}
+        from ai_engine.intelligence.action_writer import write_plan
+        updated = write_plan(_dossiers(sim, issues), name, intelligence={"market": market, "strategy": strategy},
+                             target_url=target) if evidence else None
         db.refresh(sim)
-        sim.report_summary = {**(sim.report_summary or {}), "intelligence": {
+        sim.report_summary = {**(sim.report_summary or {}), **({"action_plan": updated} if updated else {}), "intelligence": {
             **_intel(sim), "market": market, "market_request": metadata, "strategy": strategy, "plan": plan or {},
             "verified_sources": len({row["url"] for row in market["evidence"] if row["verified"]}),
         }}
@@ -605,7 +602,8 @@ def generate_action_plan(analysis_id: str, user: User = Depends(current_user), d
         raise not_found("This report is not ready yet.")
     app = _app_for(db, sim)
     issues = _issues(db, analysis_id)
-    plan = write_plan(_dossiers(sim, issues), app.application_name)
+    plan = write_plan(_dossiers(sim, issues), app.application_name, intelligence=_intel(sim),
+                      target_url=(sim.test_configuration or {}).get("target_url") or app.target_url)
     db.refresh(sim)
     summary = dict(sim.report_summary or {})
     if plan["status"] == "ready" or not (summary.get("action_plan") or {}).get("items"):

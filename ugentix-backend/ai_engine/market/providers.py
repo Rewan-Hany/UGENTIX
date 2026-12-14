@@ -12,6 +12,10 @@ server that serves recorded provider payloads over real sockets; nothing else in
 from __future__ import annotations
 
 import abc
+import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Lock
 import json
 import os
 import time
@@ -176,6 +180,9 @@ class SearchProvider(abc.ABC):
                                            retry_after=wait, code="rate_limited" if status == 429 else "server_error")
                 self._sleep(min(wait, 30.0))
                 continue
+            if status in (432, 433) and isinstance(self, TavilyProvider):
+                raise ProviderError(self.name, "Tavily credit limit reached", http_status=status,
+                                    retry_after=self._retry_after(response.headers), code="quota_exhausted")
             if status == 401:
                 raise ProviderError(self.name, "unauthorized: the API key was rejected", http_status=401, code="auth")
             if status == 403:
@@ -261,6 +268,45 @@ class TavilyProvider(SearchProvider):
     docs_url = "https://docs.tavily.com/documentation/api-reference/endpoint/search"
     default_base_url = "https://api.tavily.com"
     base_url_env = "UGENTIX_TAVILY_BASE_URL"
+
+    # The same credential may move between slots or be reused by different report workers.
+    _lock = Lock()
+    _paused: dict[Path, float] = {}
+
+    def _pause_file(self):
+        token = hashlib.sha256((self.base_url + "\0" + self._key).encode()).hexdigest()
+        return Path(self._env.get("UGENTIX_LLM_CACHE_DIR") or ".ugentix-cache").absolute() / "tavily" / token
+
+    def paused(self):
+        path = self._pause_file()
+        with self._lock:
+            until = self._paused.get(path, 0)
+            try:
+                until = max(until, float(path.read_text("ascii")))
+            except (OSError, ValueError):
+                pass
+            return time.time() < until
+
+    def pause(self, error):
+        monthly = error.http_status in (432, 433)
+        if not monthly and error.http_status != 429:
+            return
+        now = time.time()
+        until = now + (error.retry_after or 60)
+        if monthly and not error.retry_after:
+            date = datetime.fromtimestamp(now, timezone.utc)
+            until = datetime(date.year + (date.month == 12), date.month % 12 + 1, 1,
+                             tzinfo=timezone.utc).timestamp()
+        path = self._pause_file()
+        with self._lock:
+            until = max(until, self._paused.get(path, 0))
+            self._paused[path] = until
+            if monthly:
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(str(until), encoding="ascii")
+                except OSError:
+                    pass  # Read-only hosting still shares cooldowns within the worker.
 
     def _request_parts(self, query, max_results):
         body = {
@@ -517,9 +563,14 @@ class SearchRouter:
             if not provider.configured:
                 attempts.append(ProviderAttempt(provider.name, False, None, "not configured"))
                 continue
+            if isinstance(provider, TavilyProvider) and provider.paused():
+                attempts.append(ProviderAttempt(provider.name, False, None, "waiting for quota reset"))
+                continue
             try:
                 response = provider.search(query, max_results=max_results)
             except ProviderError as exc:
+                if isinstance(provider, TavilyProvider):
+                    provider.pause(exc)
                 attempts.append(ProviderAttempt(provider.name, False, exc.http_status, exc.message))
                 continue
             attempts.append(ProviderAttempt(provider.name, True, None, ""))

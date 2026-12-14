@@ -68,10 +68,17 @@ def _response(report: MarketReport) -> dict:
     }
 
 
-def _run(brief: MarketBrief) -> dict:
+def _run(brief: MarketBrief, target_url: str = "") -> dict:
     client = MarketIntelligence()
     try:
-        return _response(client.research(brief))
+        from .intelligence import _evidence
+        from ai_engine.intelligence.strategy import build
+
+        report = client.research(brief)
+        result = _response(report)
+        result["strategy"] = build(brief.product, target_url, _evidence(report), [], {},
+                                   question=brief.queries[0] if brief.queries else "")
+        return result
     except Exception:
         log.exception("Market research failed")
         raise ApiError(502, "market_failed", "The market research could not be completed.")
@@ -97,7 +104,8 @@ def store_analysis(application_id: str, query: SearchText = "",
                f"alternatives to {product} {hostname} competing stores shipping and prices"]
     market = _run(MarketBrief(product=product, queries=queries, render="static",
                               source_urls=[application.target_url, *(str(url) for url in source_urls or [])],
-                              max_sources=8, exclude_domains=["tavily.com", "serper.dev"]))
+                              max_sources=8, exclude_domains=["tavily.com", "serper.dev"]),
+                  target_url=application.target_url)
     return {"application_id": application.application_id, "application_name": product,
             "target_url": application.target_url, "run_id": finished.simulation_id if finished else None,
             "run_status": finished.simulation_status if finished else None, "audit_findings": issue_rows,

@@ -266,7 +266,9 @@ def _run(simulation_id: str) -> None:
                 from ..routers.analyses import _app_for, _dossiers, _issues
                 from ai_engine.intelligence.action_writer import write_plan
 
-                action_plan = write_plan(_dossiers(sim, _issues(db, simulation_id)), _app_for(db, sim).application_name, should_stop=stop.is_set)
+                action_plan = write_plan(_dossiers(sim, _issues(db, simulation_id)), _app_for(db, sim).application_name,
+                                         should_stop=stop.is_set, intelligence=(sim.report_summary or {}).get("intelligence"),
+                                         target_url=config["target_url"])
                 summary = dict(sim.report_summary or {})
                 if action_plan.get("status") not in ("ready", "no_findings"):
                     summary["incomplete"] = True

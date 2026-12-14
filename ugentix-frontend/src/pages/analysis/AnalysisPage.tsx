@@ -338,6 +338,9 @@ function Market({ d }: { d: AnalysisDetail }) {
           : (ar ? 'لسه مفيش مصادر اتقرت في التقرير ده.' : 'This report has no retrieved sources yet.')}{' '}
           <a href="#report-market-research">{ar ? 'ابدئي البحث' : 'Start research'}</a></p>}
       </Section>
+      {arr(a.strategy?.sections?.market).length > 0 ? <Section title={ar ? 'استنتاجات السوق وحدودها' : 'Market findings and limitations'}>
+        {arr(a.strategy.sections.market).map((row, i) => <Proposal key={i} row={row} evidence={evidenceById(d)} ar={ar} />)}
+      </Section> : rows.length > 0 && <Alert tone="warning">{ar ? 'لسه مفيش استنتاج سوق موثّق بمقتطف خارجي. راجعي النصوص أو حدّثي البحث.' : 'No market conclusion has a verified external excerpt yet. Review the passages or refresh research.'}</Alert>}
       {rows.length > 0 && <Section title={ar ? 'النصوص اللي اتقرت من المصادر' : 'Retrieved source passages'}>
         <label className="an-toolbar">{ar ? 'نوع المصدر' : 'Source type'}
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -381,6 +384,12 @@ function Proposal({ row, evidence, ar }: { row: any; evidence: Record<string, an
   return (
     <article className="an-proposal">
       <h3>{row.text}</h3>
+      {row.quote && <blockquote dir="auto">{row.quote}</blockquote>}
+      {row.quote_id && evidence[row.quote_id] && <p className="an-muted">
+        <a href={externalUrl(evidence[row.quote_id].url)} target="_blank" rel="noopener noreferrer">{evidence[row.quote_id].domain || evidence[row.quote_id].url}</a>
+        {new Set(arr(row.evidence_ids).map(id => evidence[id]).filter(e => e?.verified && !e.first_party).map(e => e.domain || e.url)).size === 1 &&
+          (ar ? ' · مصدر خارجي واحد، التعميم محتاج تحقق إضافي' : ' · One external publisher. Validate before generalising.')}
+      </p>}
       {row.trigger && <p><strong>{ar ? 'دافع القرار' : 'Decision trigger'}</strong> {row.trigger}</p>}
       {row.barrier && <p><strong>{ar ? 'العائق' : 'Barrier'}</strong> {row.barrier}</p>}
       {row.channel && <p><strong>{ar ? 'القناة' : 'Channel'}</strong> {row.channel}</p>}
@@ -553,6 +562,7 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
   const [state, setState] = useState('');
   const plan = d.analysis?.action_plan;
   const items = arr(plan?.items);
+  const hasResearch = arr(d.analysis?.evidence).some(e => e.verified && e.snippet);
   const findings = arr(d.analysis?.dossiers).filter((f) => f.context?.kind === 'finding');
   const status = state || plan?.status || '';
   const visitorsStopped = Object.values(d.simulation.agents).some((value) => value === 'stopped');
@@ -575,34 +585,31 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
   };
   return <div className="an-grid">
     <Section title={ar ? 'خطة العمل' : 'Action plan'}>
-      <p>{ar ? 'لكل مهمة راجعي سببها، نفّذي الإصلاح على الصفحة المحددة، وبعدها اختبري معيار النجاح.' : 'Use each task to implement and verify a change on the affected page.'}</p>
-      {findings.length > 0 && <Button onClick={() => void generate()} disabled={busy}>
+      <p>{ar ? 'نفّذي المهام بالترتيب، وراجعي الدليل ومعيار النجاح لكل خطوة.' : 'Work through the tasks in order and check each source and success criterion.'}</p>
+      {(hasResearch || findings.length > 0) && <Button onClick={() => void generate()} disabled={busy}>
         {busy ? (ar ? 'جاري كتابة الخطة…' : 'Writing the plan…') :
           items.length ? (ar ? 'حدّث خطة العمل' : 'Refresh action plan') : (ar ? 'اكتب خطة العمل من الأدلة' : 'Write a plan from the evidence')}
       </Button>}
       {reason && <Alert tone="warning">{reason}</Alert>}
-      {!items.length && !findings.length && <>
+      {!items.length && !findings.length && !hasResearch && <>
         <p>{visitorsStopped ? (ar ? 'فيه زوار وقفوا أثناء الفحص، والجزء اللي اتسجّل مفيهوش دليل كفاية لكتابة إصلاح.' :
           'Some visitors stopped during the run. The recorded portion has too little evidence for a repair plan.') :
           (ar ? 'الجولة ما سجّلتش عطل قابل للإصلاح. تقدري تراجعي الرحلات اللي اتفحصت.' :
             'The run found no repairable issue. Review the visitor journeys for what was tested.')}</p>
         <Button variant="secondary" onClick={onVisitors}>{ar ? 'افتحي حالة الزوار' : 'Open visitor status'}</Button>
       </>}
-      {!items.length && findings.length > 0 && <h3>{ar ? 'خطوات الإصلاح المسجّلة في التقرير' : 'Repair steps from the report'}</h3>}
+      {!items.length && !reason && (hasResearch || findings.length > 0) && <p>{ar ? 'لسه مفيش خطة مكتوبة ومرتبطة بالأدلة.' : 'No evidence-linked plan has been written yet.'}</p>}
       <ol>
-        {items.length ? items.map((row) => <li className="an-proposal" key={row.finding_id}>
+        {items.map((row, i) => <li className="an-proposal" key={i}>
           <h3>{row.title}</h3>
+          {row.owner && <p><strong>{ar ? 'المسؤول' : 'Owner'}</strong> {row.owner}</p>}
           <p>{row.why}</p>
+          {row.quote && <blockquote dir="auto">{row.quote}</blockquote>}
           <p><strong>{ar ? 'التنفيذ' : 'Action'}</strong> {row.action}</p>
-          <p><strong>{ar ? 'معيار نجاح الإصلاح' : 'Pass condition'}</strong> {row.verify}</p>
-          <a href={externalUrl(row.page)} target="_blank" rel="noopener noreferrer"><bdi>{row.page}</bdi></a>
-        </li>) : findings.map((f) => {
-          const c = f.context?.[ar ? 'ar' : 'en'];
-          return <li className="an-proposal" key={f.finding_id}>
-            <h3>{c?.title || f.title}</h3><p>{c?.fix || f.recommendation || f.explanation}</p>
-            {c?.verify && <p><strong>{ar ? 'التحقق' : 'Verification'}</strong> {c.verify}</p>}
-          </li>;
-        })}
+          <p><strong>{ar ? 'معيار النجاح' : 'Success criterion'}</strong> {row.verify}</p>
+          {row.page && <a href={externalUrl(row.page)} target="_blank" rel="noopener noreferrer"><bdi>{row.page}</bdi></a>}
+          <Sources ids={arr(row.evidence_ids)} ev={evidenceById(d)} />
+        </li>)}
       </ol>
       {findings.length > 0 && <Button variant="secondary" onClick={onIssues}>{ar ? 'افتحي الأدلة' : 'Open findings'}</Button>}
     </Section>

@@ -26,10 +26,10 @@ TARGET = "https://sample.test/"
 PRODUCT = dict(id="product", url=TARGET, verified=True, snippet="Online course with evening classes.")
 BUYER = dict(id="voice", url="https://reviews.test/student", verified=True,
              snippet="I enrolled for evening classes after work because daytime courses conflicted with my job.")
-PROFILE = dict(text="Working learners", why="Evening schedule", action="Ask about shifts",
+PROFILE = dict(text="Working learners", quote="I enrolled for evening classes after work", why="Evening schedule", action="Ask about shifts",
                measure="Reject if hours do not matter", trigger="Shift change", barrier="Daytime work",
                evidence_ids=["voice"])
-OFFER = dict(text="Evening schedule", why="Classes after work", action="Test timetable on landing page",
+OFFER = dict(text="Evening schedule", quote="Online course with evening classes.", why="Classes after work", action="Test timetable on landing page",
              measure="Registrations per visit", evidence_ids=["product"])
 CHANNEL = dict(OFFER, channel="Course landing page", message="Study after work", control="Current headline")
 

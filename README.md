@@ -120,3 +120,10 @@ Use a private database and evidence directory. Provider requests can include pag
 ## Team
 
 Rewan · Merhan · Rowan · Hanaa
+
+
+### Research and backup keys
+
+The report and market workspace pass verified page excerpts to the language model. Market findings, customer hypotheses and competitor comparisons require an exact external excerpt. Campaigns can cite the product page for an experiment. Action plans link tasks to finding IDs or quoted evidence, including when the browser found no defects. A matching excerpt establishes provenance. The owner still needs to validate the interpretation with real customers.
+
+Each Tavily key has its own cooldown. HTTP 432 and 433 pause the affected key until the next monthly boundary at 00:00 UTC unless the provider specifies a retry interval. A writable .ugentix-cache directory keeps monthly pauses across restarts without storing raw keys. HTTP 429 uses Retry-After or a short backoff. See [Tavily error codes](https://help.tavily.com/articles/8645538886-understanding-http-errors) and [monthly credits](https://help.tavily.com/articles/3116968635-when-do-my-monthly-api-credits-reset).

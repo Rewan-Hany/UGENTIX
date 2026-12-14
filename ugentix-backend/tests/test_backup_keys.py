@@ -40,7 +40,8 @@ def test_duplicate_and_missing_keys():
     assert [p.cfg.api_key for p in manager.providers] == ["AIza-one", "gsk_only"]
 
 
-def test_search_backup():
+def test_search_backup(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     router = providers.SearchRouter.from_env({"TAVILY_API_KEY": "one", "TAVILY_API_KEY_2": "two"})
     first, second = router.configured
     assert [first._key, second._key] == ["one", "two"]

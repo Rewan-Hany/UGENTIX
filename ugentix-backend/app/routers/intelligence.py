@@ -145,10 +145,11 @@ def research_product(query, product, target_url, *, source_urls=(), should_stop=
                  f'"{brand}" تجارب المستخدمين أسباب الاختيار العيوب والتقييمات',
                  f'"{brand}" customer interviews user survey purchase motivations barriers case study']
     extra, detail = _market(questions[0], product, target_url=target_url, independent=True, follow_up=questions)
-    merged = {r["id"]: r for r in rows + extra}
+    merged = {r["id"]: r for r in rows}
+    merged.update({r["id"]: {**r, "audience_search": True} for r in extra})
     passages = list(merged.values())
     buyer_pages = {r["url"] for r in _compact_evidence(passages, target_url, query)
-                   if r["kind"] in ("buyer", "buyer_research")}
+                   if r["kind"] == "external" and r["url"] in {e.get("url") for e in extra}}
     queries = detail.get("queries") or []
     return passages, {**meta, "status": meta.get("status") if rows else detail.get("status", "unavailable"),
                       "queries": (meta.get("queries") or []) + queries,

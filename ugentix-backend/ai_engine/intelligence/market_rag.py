@@ -32,6 +32,7 @@ def _evidence_rows(items: Sequence[dict]) -> list[dict]:
     rows = []
     for i, item in enumerate(items):
         rows.append({
+            "audience_search": bool(item.get("audience_search")),
             "id": str(item.get("id") or f"ev-{i}"),
             "url": str(item.get("url") or ""),
             "domain": str(item.get("domain") or ""),
@@ -135,6 +136,15 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
                       "verified": row["verified"], "retrieved_at": row["retrieved_at"]}
                      for score, row in scored[:top_k] if score > 0],
         })
+
+    if target_url:
+        # Live product reports use retrieval for citations only. The LLM analyses passages in strategy.build.
+        for row in rows:
+            row["first_party"] = same_site(row["url"], target_url)
+        return {"status": "computed", "backend": info, "retrieval": retrieval, "evidence": rows,
+                "method": {**info, "clustering": "not run", "items": len(rows)},
+                "segments": [], "icps": [], "competitors": [], "positioning": [], "topics": [],
+                "limitations": []}
 
     for row, text in zip(rows, texts):
         row["first_party"] = same_site(row["url"], target_url)

@@ -25,6 +25,8 @@ export interface MarketEvidence {
 }
 
 export interface MarketResearch {
+  strategy?: { sections?: Record<string, { text: string; why: string; action: string; measure: string;
+    evidence_ids: string[]; quote?: string; trigger?: string; barrier?: string; message?: string; control?: string }[]> };
   status: string;
   generated_at: string;
   queries: string[];

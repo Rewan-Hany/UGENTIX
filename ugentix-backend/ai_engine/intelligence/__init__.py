@@ -57,8 +57,8 @@ def analyse(run: dict, market_evidence: Sequence[dict] = (), market_questions: S
                         f"{plan['constraints']['budget_hours']:.0f} hours")
     if market.get("status") == "computed":
         verified.append(f"{len(market['evidence'])} market evidence item(s) embedded and retrieved")
-        inferred.append("customer segments and ICP hypotheses: clusters of retrieved text, not interviews")
-        inferred.append("positioning wording: derived from segment vocabulary, not tested with customers")
+        if market.get("segments"):
+            inferred.append("customer segments and ICP hypotheses: clusters of retrieved text, not interviews")
     else:
         missing.append("market evidence: no search results were supplied, so the market layer is empty")
     method = market.get("method") or {}
