@@ -11,7 +11,7 @@ interface LogoProps {
 /** UGENTIX logo: the supplied "U" mark followed by the "GENTIX" wordmark, so it reads UGENTIX. */
 export function Logo({ to = '/', size = 'md' }: LogoProps) {
   return (
-    <Link to={to} className={`logo logo--${size}`} aria-label="UGENTIX home">
+    <Link to={to} className={`logo logo--${size}`} dir="ltr" aria-label="UGENTIX home">
       <img src={logoMark} alt="" className="logo__mark" />
       <span className="logo__word" aria-hidden="true">GENTIX</span>
     </Link>

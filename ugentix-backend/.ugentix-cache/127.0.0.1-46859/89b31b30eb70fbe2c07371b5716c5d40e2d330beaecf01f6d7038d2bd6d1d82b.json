@@ -1,1 +1,0 @@
-{"text": "{\"issues\": [{\"index\": 0, \"severity\": \"low\", \"description\": \"AI review: The 'page not found' page offers no link back to the site.\", \"recommendation\": \"Fix the navigation problem on http://127.0.0.1:46859/__ugentix_page_that_does_not_exist__.\"}]}", "model": "stub-1", "site": "127.0.0.1-46859", "saved_at": "2026-12-13T07:46:07.702406Z"}

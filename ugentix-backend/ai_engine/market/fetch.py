@@ -119,6 +119,18 @@ class RobotsRules:
         return self.parser.can_fetch(user_agent, url), self.note
 
 
+def _check_request_url(url: str, policy: FetchPolicy) -> None:
+    try:
+        url = normalize_url(url)
+    except (MarketError, ValueError) as exc:
+        raise FetchRefused(url, FETCH_REFUSED, "invalid public URL") from exc
+    host = urlparse(url).hostname or ""
+    if not policy.allow_private_hosts and (
+        _host_is_private(host) or (policy.resolve_dns and _resolves_to_private(host))
+    ):
+        raise FetchRefused(url, FETCH_PRIVATE_HOST, "private or loopback destination")
+
+
 class RobotsCache:
     """Fetches and caches robots.txt per scheme+host, following RFC 9309's failure rules."""
 
@@ -135,8 +147,12 @@ class RobotsCache:
             import httpx
 
             self._client = httpx.Client(timeout=min(10.0, self.policy.timeout), follow_redirects=True,
-                                        headers={"User-Agent": self.policy.user_agent})
+                                        headers={"User-Agent": self.policy.user_agent},
+                                        event_hooks={"request": [self._check_request]})
         return self._client
+
+    def _check_request(self, request) -> None:
+        _check_request_url(str(request.url), self.policy)
 
     def rules_for(self, url: str) -> RobotsRules:
         parsed = urlparse(url)
@@ -240,12 +256,10 @@ def _resolves_to_private(host: str) -> bool:
 
 def playwright_available() -> tuple[bool, str]:
     """Whether a real browser can be launched here, and a one-line reason when it cannot."""
-    try:
-        import playwright  # noqa: F401
-        from playwright.sync_api import sync_playwright  # noqa: F401
-    except Exception as exc:
-        return False, f"playwright not importable ({type(exc).__name__})"
-    return True, "playwright importable"
+    from ..capabilities import capability_report
+
+    browser = capability_report()["browser"]
+    return browser["available"], "playwright and Chromium available" if browser["available"] else browser["reason"]
 
 
 def detect_login_wall(final_url: str, page: HtmlPage, http_status: int | None, requested_url: str) -> tuple[bool, str]:
@@ -297,7 +311,8 @@ class PageFetcher:
 
             self._client = httpx.Client(timeout=self.policy.timeout, follow_redirects=True,
                                         headers={"User-Agent": self.policy.user_agent,
-                                                 "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"})
+                                                 "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"},
+                                        event_hooks={"request": [self._check_request]})
         return self._client
 
     def close(self) -> None:
@@ -309,17 +324,14 @@ class PageFetcher:
                 finally:
                     holder._client = None
 
+    def _check_request(self, request) -> None:
+        _check_request_url(str(request.url), self.policy)
+
     def _guard(self, url: str) -> FetchResult | None:
-        """Refusals that need no network: scheme, private hosts."""
         try:
-            url = normalize_url(url)
-        except MarketError as exc:
-            return FetchResult(url=url, status=FETCH_REFUSED, reason=str(exc))
-        host = urlparse(url).hostname or ""
-        if not self.policy.allow_private_hosts:
-            if _host_is_private(host) or (self.policy.resolve_dns and _resolves_to_private(host)):
-                return FetchResult(url=url, status=FETCH_PRIVATE_HOST,
-                                   reason=f"{host} is a private or loopback address; refusing to fetch it")
+            _check_request_url(url, self.policy)
+        except FetchRefused as exc:
+            return FetchResult(url=url, status=exc.reason, reason=exc.detail)
         return None
 
     # -- the fetch ----------------------------------------------------------------------------------------
@@ -341,6 +353,7 @@ class PageFetcher:
                                    reason=f"robots.txt does not allow this fetch: {note}",
                                    elapsed_ms=round((self._clock() - started) * 1000, 1))
         interval = rules.crawl_delay if rules and rules.crawl_delay else self.policy.min_interval
+        self._http()
         try:
             self.limiter.wait_for(host, interval=interval, max_wait=self.policy.max_wait)
         except FetchRefused as exc:
@@ -395,6 +408,8 @@ class PageFetcher:
                 except LookupError:
                     html = body.decode("utf-8", errors="replace")
                 http_status = response.status_code
+        except FetchRefused as exc:
+            return FetchResult(url=url, status=exc.reason, reason=exc.detail)
         except httpx.TimeoutException:
             return FetchResult(url=url, status=FETCH_TIMEOUT, reason=f"timed out after {self.policy.timeout:g}s")
         except Exception as exc:
@@ -460,10 +475,20 @@ class PageFetcher:
     def _render_with_playwright(self, url: str) -> str:
         from playwright.sync_api import sync_playwright
 
+        from ..capabilities import chromium_executable
+
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            browser = pw.chromium.launch(headless=True, executable_path=chromium_executable())
             try:
-                context = browser.new_context(user_agent=self.policy.user_agent, java_script_enabled=True)
+                context = browser.new_context(user_agent=self.policy.user_agent, service_workers="block")
+                # Browser-initiated network requests can also originate from untrusted page content.
+                def route_public(route):
+                    if self._guard(route.request.url) is not None:
+                        route.abort()
+                    else:
+                        route.continue_()
+
+                context.route("**/*", route_public)
                 page = context.new_page()
                 page.goto(url, wait_until="networkidle", timeout=int(self.policy.timeout * 1000))
                 html = page.content()

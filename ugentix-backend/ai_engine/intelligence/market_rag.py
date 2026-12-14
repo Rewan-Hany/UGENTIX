@@ -9,10 +9,17 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ..market.types import domain_of
+
 from ..semantic.embeddings import EmbeddingUnavailableError, cosine, fit_backend
 from ..semantic.segmentation import segment_texts
 
 MAX_ITEMS = 400
+
+
+def same_site(url: str, target_url: str) -> bool:
+    host, target = (domain_of(value).removeprefix("www.") for value in (url, target_url))
+    return bool(target and (host == target or host.endswith("." + target)))
 
 
 def _text(item: dict) -> str:
@@ -54,6 +61,10 @@ VENDOR_CUES = ("our platform", "book a demo", "request a demo", "free trial", "g
                "our solution", "our product", "sign up for free", "start your free")
 
 
+BUYER_ACCOUNT_CUES = ("i bought", "i ordered", "i used", "i tried", "i had", "my order", "my experience",
+                      "we bought", "we tried", "اشتريت", "طلبت", "جربت", "جرّبت", "استخدمت", "تجربتي", "وصلني")
+
+
 def classify_voice(text: str) -> dict:
     """Whose words this reads like: a customer's, a competitor's, or a vendor's own marketing.
 
@@ -64,7 +75,9 @@ def classify_voice(text: str) -> dict:
     customer = sum(1 for cue in CUSTOMER_CUES if cue in low)
     competitor = sum(1 for cue in COMPETITOR_CUES if cue in low)
     vendor = sum(1 for cue in VENDOR_CUES if cue in low)
-    if vendor >= 2 or (vendor and vendor >= competitor and vendor >= customer):
+    if any(cue in low for cue in BUYER_ACCOUNT_CUES):
+        label = "customer"
+    elif vendor >= 2 or (vendor and vendor >= competitor and vendor >= customer):
         label = "vendor"
     elif customer >= 2 and customer > competitor:
         label = "customer"
@@ -93,7 +106,7 @@ def _topics(rows: list[dict], by_id: dict, backend) -> list[dict]:
 
 
 def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str = "",
-            competitors: Sequence[str] = (), prefer: str | None = None, top_k: int = 3) -> dict[str, Any]:
+            competitors: Sequence[str] = (), prefer: str | None = None, top_k: int = 3, target_url: str = "") -> dict[str, Any]:
     """Embed, retrieve, segment and rank hypotheses over the evidence a market run returned."""
     rows = _evidence_rows(list(items)[:MAX_ITEMS])
     if not rows:
@@ -124,7 +137,10 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
         })
 
     for row, text in zip(rows, texts):
+        row["first_party"] = same_site(row["url"], target_url)
         row["voice"] = classify_voice(text)
+        if row["first_party"]:
+            row["voice"]["voice"] = "vendor"
 
     counts = {"customer": 0, "competitor": 0, "vendor": 0, "unclear": 0}
     for row in rows:
@@ -132,9 +148,16 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
 
     # Segments are built only from sources that read like a buyer's own words. A cluster of competitor pages is a
     # topic cluster, and calling it a customer group would be a false claim, so it is never labelled as one.
-    customer_rows = [r for r in rows if r["voice"]["voice"] == "customer"]
+    customer_sources: dict[str, dict] = {}
+    for row in rows:
+        buyer_account = any(cue in str(row["snippet"]).lower() for cue in BUYER_ACCOUNT_CUES)
+        credible_voice = row["verified"] and (row["tier"] == "review" or buyer_account)
+        if row["url"] and row["voice"]["voice"] == "customer" and (credible_voice or not target_url):
+            customer_sources.setdefault(row["url"], row)
+    customer_rows = list(customer_sources.values())
+    source_count = len({row["url"] for row in rows if row["url"]})
     by_id = {r["id"]: r for r in rows}
-    minimum = max(2, int(-(-0.03 * len(rows) // 1)))
+    minimum = max(2, int(-(-0.03 * source_count // 1)))
     segments: list[dict] = []
     segmentation = None
     if len(customer_rows) >= 2:
@@ -155,14 +178,15 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
     if not segments:
         if not customer_rows:
             no_segment_reason = (
-                f"none of the {len(rows)} sources read like a buyer's own words: {counts['competitor']} describe "
-                f"competitors or products and {counts['vendor']} are vendor pages, so no customer group is claimed")
+                f"none of the {source_count} sources supplied a passage that reads like a buyer's own words")
         else:
             no_segment_reason = (
-                f"only {len(customer_rows)} of {len(rows)} sources read like a buyer's own words, and no group of "
+                f"only {len(customer_rows)} of {source_count} sources read like a buyer's own words, and no group of "
                 f"them reached {minimum} sources, so no customer group is claimed")
     icps = []
     for i, hyp in enumerate((segmentation.icp_hypotheses(min_size=2) if segmentation else [])[:4], 1):
+        if hyp.get("segment_id") not in {segment["id"] for segment in segments}:
+            continue
         if isinstance(hyp, dict):
             row = dict(hyp)
         else:  # defensive: never crash the screen over a shape change
@@ -180,12 +204,15 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
         key = name.strip().lower()
         if not key:
             continue
-        hits = [r for r in rows if key in (_text(r)).lower() or key in r["domain"].lower()]
+        hits = [r for r in rows if (not target_url or (r["verified"] and not r["first_party"]))
+                and (key in _text(r).lower() or key in r["domain"].lower())]
+        if not hits:
+            continue
         competitor_rows.append({"name": name, "mentions": len(hits),
                                 "evidence_ids": [r["id"] for r in hits][:6],
                                 "urls": [r["url"] for r in hits][:4]})
     for domain, group in sorted(by_domain.items(), key=lambda kv: -len(kv[1]))[:6]:
-        if any(c["name"].lower() in domain for c in competitor_rows):
+        if target_url or any(c["name"].lower() in domain for c in competitor_rows):
             continue
         competitor_rows.append({"name": domain, "mentions": len(group),
                                 "evidence_ids": [r["id"] for r in group][:6],
@@ -229,6 +256,7 @@ def analyse(items: Sequence[dict], questions: Sequence[str] = (), product: str =
         "retrieval": retrieval,
         "segments": segments,
         "voice": counts,
+        "buyer_source_count": len(customer_rows),
         "no_segment_reason": no_segment_reason,
         "topics": _topics([r for r in rows if r["voice"]["voice"] != "customer"], by_id, backend),
         "icps": icps,

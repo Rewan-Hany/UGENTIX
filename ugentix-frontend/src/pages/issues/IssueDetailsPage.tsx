@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../../components/applications/DetailLists';
 import { SeverityBadge } from '../../components/applications/StatusBadges';
 import { JourneyTimeline } from '../../components/simulations/parts';
-import { Alert, Button, Card, ErrorState, LoadingState } from '../../components/ui';
+import { Button, Card, ErrorState, FixBlock, LoadingState } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { findingSentence } from '../../i18n/findings';
 import { typeWord } from '../../i18n/words';
@@ -84,7 +84,10 @@ export function IssueDetailsPage() {
             </dl>
           </Card>
           <Card title={ar ? 'المشكلة، واللي تغيّره' : 'The problem, and what to change'}>
-            <FindingVisuals issueId={data.issue.issue_id} explainMissing />
+            <div className="fv-repair">
+              <FindingVisuals issueId={issue.issue_id} explainMissing />
+              <FixBlock code={issue.code} params={issue.params} recommendation={(ar && arabic?.what_to_change) || data.recommendation || undefined} ar={ar} />
+            </div>
           </Card>
           <Card title={ar ? 'خطوات الزائر المرتبطة' : 'Related journey steps'}>
             <p className="settings-note" style={{ marginBottom: 'var(--space-3)' }}>
@@ -103,13 +106,6 @@ export function IssueDetailsPage() {
               <div><dt>{ar ? 'التطبيق' : 'Application'}</dt><dd>{data.application_name}</dd></div>
               <div><dt>{ar ? 'الموقع' : 'Site'}</dt><dd><a href={data.target_url} target="_blank" rel="noreferrer">{siteWord(data.target_url)}</a></dd></div>
             </dl>
-          </Card>
-          <Card title={ar ? 'التوصية' : 'Recommendation'}>
-            {ar && arabic?.what_to_change
-              ? <p style={{ margin: 0 }}>{arabic.what_to_change}</p>
-              : data.recommendation
-              ? <p style={{ margin: 0 }}>{data.recommendation}</p>
-              : <Alert tone="warning">{ar ? `لم ينتج الوكيل توصية موثوقة من أدلة هذه المشكلة في هذه الجولة.${data.evidence.some((e) => e.recommendation_error) ? ` سبب التعذّر: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}` : `The agent did not produce a reliable recommendation from this finding’s evidence in this run.${data.evidence.some((e) => e.recommendation_error) ? ` Reason: ${data.evidence.find((e) => e.recommendation_error)?.recommendation_error}` : ''}`}</Alert>}
           </Card>
         </div>
       </div>

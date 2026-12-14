@@ -181,7 +181,8 @@ class SwitchOnFailureTests(unittest.TestCase):
         self.assertEqual(gemini.attempts + groq.attempts, 3)
         snapshot = manager.snapshot()
         self.assertEqual(snapshot["exhausted_calls"], 1)
-        self.assertEqual(snapshot["retries"], 2)     # two sleeps inside the single call, then it gave up
+        self.assertEqual(snapshot["retries"], 1)
+        self.assertEqual(groq.attempts, 1)  # The primary leaves one attempt for the alternate.
 
     def test_the_wait_budget_stops_retries_instead_of_sleeping_forever(self):
         waits: list[float] = []
@@ -337,13 +338,15 @@ class StructuredOutputTests(unittest.TestCase):
         self.assertEqual(response.provider, "gemini")
         self.assertEqual(response.usage.total_tokens, 18)
 
-    def test_a_structured_answer_that_breaks_the_schema_is_a_failed_call_not_a_resumed_run(self):
-        gemini = FakeProvider("gemini", ['{"issues": [{"title": "no severity here"}]}', '{"issues": []}'])
-        manager = manager_for(gemini, FakeProvider("groq"))
-        with self.assertRaises(ProviderError) as caught:
-            manager.complete_json(ModelRequest(user="find issues"), schema=self.SCHEMA)
-        self.assertEqual(caught.exception.kind, BAD_RESPONSE)
-        self.assertIn("severity", repr(caught.exception.detail))
+    def test_a_structured_answer_that_breaks_the_schema_switches_to_groq(self):
+        gemini = FakeProvider("gemini", ['{"issues": [{"title": "no severity here"}]}'])
+        groq = FakeProvider("groq", ['{"issues": [{"title": "Contrast", "severity": "minor"}]}'])
+        manager = manager_for(gemini, groq)
+        payload, response = manager.complete_json(ModelRequest(user="find issues"), schema=self.SCHEMA)
+        self.assertEqual(response.provider, "groq")
+        self.assertEqual(payload["issues"][0]["severity"], "minor")
+        self.assertEqual(gemini.attempts, 1)
+        self.assertEqual(groq.attempts, 1)
 
 
 class StreamingTests(unittest.TestCase):

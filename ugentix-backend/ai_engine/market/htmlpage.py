@@ -78,7 +78,7 @@ def normalize_space(text: str) -> str:
 
 def split_sentences(text: str) -> list[str]:
     """Sentence-ish split that keeps prices and abbreviations intact often enough for claim extraction."""
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\u00a3$\u20ac])|\n+", text or "")
+    parts = re.split(r"(?<=[.!?\u061f\u06d4])\s+(?=[A-Z0-9\u0600-\u06ff\"'(\u00a3$\u20ac])|\n+", text or "")
     return [p.strip() for p in parts if p and p.strip()]
 
 

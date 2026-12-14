@@ -4,12 +4,10 @@
    an element parked off the left edge still counts towards the scroll width. */
 .skip-link:focus { inset-inline-start: 8px; }
 
-.logo { display: inline-flex; align-items: center; gap: 4px; min-height: var(--touch-target); overflow: visible; max-width: 100%; }
-/* The U of the wordmark used to sit squeezed against the "GENTIX" text at 29px wide and read as a clipped glyph.
-   It now keeps its own box, at a size where the whole letter and its dot are legible in both directions. */
-.logo__mark { height: 2.5rem; width: auto; flex: 0 0 auto; display: block; }
-.logo__word { font-size: 1.55rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1; color: var(--color-navy); margin-inline-start: 0; }
-.logo--lg .logo__mark { height: 3.2rem; }
+.logo { display: inline-flex; align-items: center; gap: 2px; min-height: var(--touch-target); flex-shrink: 0; white-space: nowrap; }
+.logo__mark { height: 2.1rem; width: auto; }
+.logo__word { font-size: 1.65rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1; color: var(--color-navy); margin-inline-start: -1px; }
+.logo--lg .logo__mark { height: 2.8rem; }
 .logo--lg .logo__word { font-size: 2.2rem; }
 
 /* Public layout */
@@ -56,7 +54,7 @@
   .app-layout .mobile-nav { display: none; }
 }
 .sidebar__brand { padding: var(--space-2) var(--space-3) var(--space-5); }
-.sidebar__nav { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; }
+.sidebar__nav { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-height: 0; overflow-y: auto; }
 .sidebar__link { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch-target); padding: 0 var(--space-4); border-radius: var(--radius-md); font-weight: 500; font-size: var(--text-sm); color: var(--color-text-secondary); }
 .sidebar__link:hover { background: var(--color-soft-blue); color: var(--color-navy); }
 .sidebar__link.is-active { background: var(--color-sky); color: var(--color-navy); font-weight: 700; }

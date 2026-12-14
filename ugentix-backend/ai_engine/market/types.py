@@ -93,10 +93,10 @@ def normalize_url(url: str) -> str:
     host = (parsed.hostname or "").strip().lower()
     if not host:
         raise MarketError(f"URL has no host: {text!r}")
-    netloc = host
+    netloc = f"[{host}]" if ":" in host else host
     try:
         if parsed.port:
-            netloc = f"{host}:{parsed.port}"
+            netloc = f"{netloc}:{parsed.port}"
     except ValueError as exc:  # malformed port
         raise MarketError(f"URL has a bad port: {text!r}") from exc
     path = parsed.path or "/"

@@ -68,7 +68,8 @@ class GoalOrientedAgent(BaseAgent):
         self.llm_review_page(obs)
         history: list[dict] = []
         objective = f'Reach this goal: {goal}' + (f' (intent: {plan["intent"]})' if plan.get("intent") else "")
-        for step in range(1, 11):
+        budget = int(self.setting("decision_budget", 10))
+        for step in range(1, budget + 1):
             if self.stopped():
                 return
             obs = self.b.observe()
@@ -89,7 +90,7 @@ class GoalOrientedAgent(BaseAgent):
             if r.get("ok") and r.get("navigated"):
                 self.llm_review_page(self.b.observe(), step)
         self.log("goal_check", f'Goal "{goal}"', self.b.page.url, False, "GOAL_NOT_COMPLETED",
-                 "The agent used its 10 steps without confirming the goal.", kind="goal", goal=goal)
+                 f"The agent used its {budget} steps without confirming the goal.", kind="goal", goal=goal)
 
     # --- rule-based goal pursuit ---
     def run_rules(self) -> None:

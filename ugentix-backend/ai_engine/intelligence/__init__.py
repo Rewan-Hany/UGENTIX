@@ -36,7 +36,7 @@ def analyse(run: dict, market_evidence: Sequence[dict] = (), market_questions: S
     coverage = graph.get("coverage") or {}
 
     market = market_rag.analyse(market_evidence, questions=market_questions, product=product,
-                               competitors=competitors)
+                               competitors=competitors, target_url=target_url)
     segments = market.get("segments") or []
 
     plan = optimization.build(findings, segments=segments, budget_hours=budget_hours)

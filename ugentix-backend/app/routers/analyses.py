@@ -8,9 +8,11 @@ that produced nothing says so with a status and a reason, and nothing is filled 
 """
 from __future__ import annotations
 
+from threading import Lock
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,10 @@ from ..database import get_db
 from ..deps import current_user
 from ..errors import ApiError, not_found
 from ..models import Application, Issue, Simulation, User
+from ..services.finding_context import describe_finding
 from ..services.data import get_sim, has_report, iso, user_sims
+
+from ai_engine.intelligence.market_rag import same_site
 
 router = APIRouter(prefix="/api", tags=["analyses"])
 
@@ -170,6 +175,20 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
     stages.append(_stage("retest", STAGE_LABELS[11][1], DONE if retest else PENDING,
                          detail=f"{retest['summary']['fixed']} fixed, {retest['summary']['unresolved']} still present" if retest else "not run yet"))
 
+    if run_status in (PENDING, RUNNING):
+        researching = (sim.test_configuration or {}).get("market_research", True)
+        visitors_done = bool(summary) and run_status == RUNNING
+        for stage in stages:
+            key = stage["key"]
+            if key in ("market", "customers", "growth", "plan", "roadmap") and not intel and researching:
+                running = key == "market" and visitors_done
+            elif key == "marketing" and not strategy and researching:
+                running = bool(intel)
+            elif key == "report":
+                running = visitors_done and (not researching or bool(strategy))
+            else:
+                continue
+            stage.update(status=RUNNING if running else PENDING, detail="", detail_ar="", hint="", hint_ar="")
     events = []
     for event in (sim.agent_events or [])[-80:]:
         if isinstance(event, dict):
@@ -215,16 +234,11 @@ def _shot(issue: Issue, item: dict) -> dict:
     }
 
 
-def _change_ar(code: str) -> str:
-    """How to fix this kind of defect, said in Arabic, from the shared word list."""
-    from .issue_arabic import CHANGE_AR, GENERIC_CHANGE
-    return CHANGE_AR.get(str(code or ""), GENERIC_CHANGE)
-
-
 def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
     """One dossier per distinct finding: what was seen, where, the evidence, and what to do about it."""
-    summary = sim.report_summary or {}
-    findings = summary.get("findings") or []
+    from .intelligence import _findings
+    from ..services.visuals import _shot_for
+    findings, _ = _findings(sim, issues)
     by_id = {i.issue_id: i for i in issues}
     steps = sim.journey_steps or []
     out = []
@@ -237,27 +251,43 @@ def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
             # rather than dropped: a finding that exists must not disappear from the screen.
             code = str(finding.get("code") or "")
             page = str(finding.get("page_url") or "")
-            rows = [i for i in issues if (not code or getattr(i, "code", "") == code)
+            rows = [i for i in issues if code and getattr(i, "code", "") == code
                     and (not page or i.page_url == page)]
             rows = rows[:1] if rows else []
             ids = [r.issue_id for r in rows] or ids
         if not rows:
             continue
+        # Keep the page, description, screenshot and optional preview on one occurrence.
+        rows.sort(key=lambda row: (not bool(_shot_for(row, "fix")), not bool(_shot_for(row, "evidence")),
+                                   row.page_url != finding.get("page_url")))
         first = rows[0]
-        page = finding.get("page_url") or first.page_url
-        shots = [s for r in rows for s in (_shot(r, e) for e in (r.evidence or []) if e.get("file"))]
+        page = first.page_url or finding.get("page_url")
+        finding = {**finding, "description": first.description or finding.get("description")}
+        shots = [s for r in rows for s in (_shot(r, e) for e in (r.evidence or []) if e.get("file") and e.get("type") != "fix_preview" and not e.get("preview"))]
+        original = _shot_for(first, "evidence")
+        if original:
+            shots.sort(key=lambda shot: (shot["issue_id"] != first.issue_id, shot["file"] != original["file"]))
         agent = first.related_agent
-        reproduce = [f"{s.get('action_type', 'step')}: {s.get('description', '')}"[:200]
-                     for s in steps if (not agent or s.get("agent_id") == agent) and s.get("page_url") == page][:6]
+        reproduce = [
+            f"{s.get('action_kind') or s.get('action_type') or 'step'}: {s.get('action') or s.get('description')}"[:240]
+            for s in steps
+            if (not agent or s.get("agent_id") == agent) and s.get("page_url") == page
+            and (s.get("action") or s.get("description"))
+        ][-6:]
+        code = finding.get("code") or getattr(first, "code", "") or ""
+        description = finding.get("description") or first.description or ""
+        params = dict(getattr(first, "params", None) or {})
+        context = describe_finding(code, params, description)
         recommendation = next((r.recommendation for r in rows if r.recommendation), "")
         out.append({
             "finding_id": finding.get("finding_id"),
             "issue_ids": ids,
             "title": (finding.get("description") or first.description or "").split(".")[0][:160],
-            "explanation": finding.get("description") or first.description or "",
+            "explanation": description,
             "category": finding.get("issue_type") or first.issue_type,
-            "code": finding.get("code") or getattr(first, "code", "") or "",
-            "params": dict(getattr(first, "params", None) or {}),
+            "code": code,
+            "params": params,
+            "context": context,
             "severity": finding.get("severity") or first.severity,
             "confidence": 0.9 if finding.get("issue_type") else 0.6,
             "confidence_basis": "deterministic detector on the loaded page",
@@ -267,26 +297,24 @@ def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
             "environment": {"browser": "Chromium (Playwright)", "viewport": (shots[0]["viewport"] if shots else "not recorded"),
                             "mode": sim.engine_mode},
             "steps_to_reproduce": reproduce,
-            "expected": "",
-            "actual": finding.get("description") or first.description or "",
+            "expected": context["en"]["expected"],
+            "actual": context["en"]["actual"],
             "technical_evidence": [{"kind": "detector_code", "value": finding.get("code") or first.issue_type},
                                    {"kind": "params", "value": getattr(first, "params", None) or {}}],
             "screenshots": shots,
             "screenshot_note": "" if shots else "No screenshot was stored for this finding; the detector output above is the evidence.",
-            "user_impact": "",
+            "user_impact": context["en"]["impact"],
             "business_impact": "",
             "business_impact_label": "",
             "recommendation": recommendation,
-            # What to change, in Arabic, from the same word list the issue page uses: a reader can act on it.
-            "recommendation_ar": _change_ar(finding.get("code") or getattr(first, "code", "") or ""),
             "recommendation_source": "model" if recommendation else "none",
-            "verification": "Run the same test again and compare the two runs.",
+            "verification": context["en"]["verify"],
             "reproduction": {"status": "not_checked", "detail": "Reproduction was not attempted in this run."},
         })
     return out
 
 
-def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
+def _analysis_block(sim: Simulation, issues: list[Issue], target_url: str = "") -> dict:
     """What the twelve tabs read. A section that produced nothing is reported with its status, never invented."""
     summary = sim.report_summary or {}
     intel = _intel(sim)
@@ -297,7 +325,7 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
     # Older runs stored their plan under the report summary rather than the intelligence bundle. The steps are real
     # either way, so the screen reads them from where they are instead of reporting a plan that does not exist.
     ip = summary.get("improvement_plan") or {}
-    if not plan.get("selected") and (ip.get("items") or []):
+    if not plan and (ip.get("items") or []):
         items = ip.get("items") or []
         solved = ip.get("plan") or {}
         plan = {
@@ -324,12 +352,12 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
             "limitations": [],
             "sensitivity": ip.get("sensitivity"),
         }
-    if plan.get("selected") and not plan.get("unconstrained"):
+    if (plan.get("selected") or plan.get("left_out")) and not plan.get("unconstrained"):
         # The first shape of the stored plan kept its rows at the top level. They are the same rows; the screen
         # reads them from one place, so they are moved there rather than shown as an empty plan.
         plan = dict(plan)
         rows = []
-        for row in plan["selected"]:
+        for row in plan.get("selected") or []:
             row = dict(row)
             title = str(row.get("title") or row.get("finding_id") or "a fix")
             if "_" in title and " " not in title:
@@ -348,8 +376,19 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
             "postponed": plan.get("left_out") or plan.get("postponed") or [],
             "notes": plan.get("notes") or [],
         }
-    segments = market.get("segments") or []
     evidence = market.get("evidence") or []
+    target = (sim.test_configuration or {}).get("target_url") or target_url or ""
+    by_evidence = {e["id"]: e for e in evidence if e.get("id")}
+    independent_ids = {key for key, e in by_evidence.items()
+                       if e.get("verified") and not same_site(e.get("url") or "", target)}
+    segments = [r for r in market.get("icps") or [] if r.get("evidence_ids")
+                and all(key in independent_ids for key in r["evidence_ids"])]
+    verified = [e for e in evidence if e.get("verified")]
+    first_party = [e for e in verified if same_site(e.get("url") or "", target)]
+    competitors = [r for r in market.get("competitors") or [] if r.get("evidence_ids")
+                   and any(key in independent_ids for key in r["evidence_ids"])
+                   and r.get("basis") == "checked_comparable_offer"]
+    market = {**market, "competitors": competitors}
 
     roadmap = []
     for row in plan.get("selected") or []:
@@ -363,30 +402,69 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
         roadmap.append({"id": f"marketing-{len(roadmap)}", "kind": "marketing", "category": "campaign",
                         "title": row.get("text", "")[:200]})
 
-    icp_rows = (strategy.get("sections") or {}).get("icp") or []
+    scenarios = list(plan.get("scenarios") or [])
+    rows = {row["finding_id"]: row for row in [*(plan.get("selected") or []), *(plan.get("left_out") or [])]
+            if row.get("finding_id")}
+    if not scenarios:
+        for option in plan.get("alternatives") or []:
+            ids = option.get("selected") or []
+            if not isinstance(ids, list) or any(not isinstance(key, str) or key not in rows for key in ids):
+                continue
+            keep = set(ids)
+            scenarios.append({"label": option.get("label"), "totals": {"hours": option.get("hours")},
+                              "selected": [rows[key] for key in ids],
+                              "postponed": [row for key, row in rows.items() if key not in keep]})
+    llm = summary.get("llm") or {}
+    providers = (llm.get("failover") or {}).get("providers") or []
+    return_provider_states = [
+        {"name": row.get("provider"), "model": row.get("model"), "state": (row.get("health") or {}).get("state"),
+         "reason": (row.get("health") or {}).get("last_error_kind"), "successes": (row.get("health") or {}).get("successes")}
+        for row in providers if row.get("configured")
+    ]
+    icp_rows = [r for r in (strategy.get("sections") or {}).get("icp") or []
+                if any(key in independent_ids for key in r.get("evidence_ids") or [])]
     return {
-        "names_seen": ((summary.get("intelligence") or {}).get("names_seen") or []),
-        "market_request": ((summary.get("intelligence") or {}).get("market_request") or {}),
         "dossiers": _dossiers(sim, issues),
+        "action_plan": summary.get("action_plan"),
+        "visitor_failures": [dict(agent_id=a.get("agent_id"), page_url=a.get("page_url"),
+                                  action_type=a.get("action_type"), **{
+                                      key: (a.get("error_info") or {}).get(key) for key in ("error_code", "message")
+                                  })
+                             for a in (sim.actions or [])
+                             if a.get("error_info") and a.get("action_type") in ("navigation", "agent_error")][-25:],
+        "market": market,
+        "market_request": intel.get("market_request") or {"status": (
+            "not_requested" if (sim.test_configuration or {}).get("market_research") is False else "not_recorded"
+        )},
+        "visitor_providers": {"providers": return_provider_states,
+                              "switches": (llm.get("failover") or {}).get("switches"),
+                              "active_provider": (llm.get("failover") or {}).get("active_provider")},
         # "verified" means the page behind the link was actually opened and read in this run, not that a search
         # engine mentioned it. The page shows that per source, so it has to survive the trip to the screen.
         "evidence": [{"id": e.get("id"), "url": e.get("url"), "title": e.get("title"),
+                      "domain": e.get("domain"), "first_party": same_site(e.get("url") or "", target),
                       "retrieved_at": e.get("retrieved_at"), "tier": e.get("tier"),
                       "verified": bool(e.get("verified")), "opened_url": e.get("opened_url") or "",
-                      "opened_chars": e.get("opened_chars") or 0} for e in evidence],
+                      "opened_chars": e.get("opened_chars") or 0, "snippet": e.get("snippet") or ""} for e in evidence],
         "product_facts": {"pages": ", ".join((summary.get("pages") or [])[:5]),
                           "findings": str(summary.get("finding_count") or 0),
                           "agents": ", ".join((sim.agent_run_status or {}).keys())},
-        "icp": ({"status": "computed", "segments": segments, "market_evidence_used": bool(evidence),
-                 "hypotheses": icp_rows} if (segments or icp_rows) else
-                {"status": "unavailable", "reason": "no segments could be derived from retrieved evidence"}),
+        "research_coverage": {
+            "verified_pages": len({e.get("url") for e in verified}),
+            "first_party_pages": len({e.get("url") for e in first_party}),
+            "independent_pages": len({by_evidence[key].get("url") for key in independent_ids}),
+            "buyer_pages": market.get("buyer_source_count"),
+        },
+        "icp": {"status": "computed" if segments or icp_rows else "unavailable",
+                "segments": segments, "hypotheses": icp_rows,
+                "reason_code": None if segments or icp_rows else ("no_independent_sources" if not independent_ids else "insufficient_buyer_evidence")},
         "strategy": strategy,
         "plan": {"status": plan.get("status"), "roadmap": roadmap, "totals": plan.get("totals"),
                  "constraints": plan.get("constraints"), "sensitivity": plan.get("sensitivity"),
                  "alternatives": plan.get("alternatives"), "market_effect": plan.get("market_effect"),
                  "objective": plan.get("objective"), "inputs": plan.get("inputs"),
                  "assumptions": plan.get("assumptions") or [], "limitations": plan.get("limitations") or [],
-                 "unconstrained": plan.get("unconstrained"), "scenarios": plan.get("scenarios") or []},
+                 "unconstrained": plan.get("unconstrained"), "scenarios": scenarios},
         "graph": graph,
         "completeness": {"status": "partial" if summary.get("incomplete") else "complete",
                          "missing": [n for n in (summary.get("notes") or []) if "could not" in str(n).lower()][:5]},
@@ -428,7 +506,7 @@ def _detail(db: Session, sim: Simulation, app: Application, issues: list[Issue])
                              "name": app.application_name, "url": app.target_url,
                              "description": app.description or ""} if summary.get("pages") else
                             {"status": "failed", "failures": ["the run did not record a page"]}),
-        "analysis": _analysis_block(sim, issues),
+        "analysis": _analysis_block(sim, issues, app.target_url),
         "retest": _retest_block(sim, issues),
         "retests": retests,
         "parent": _item(parent, _app_for(db, parent)) if parent is not None else None,
@@ -452,6 +530,92 @@ def list_analyses(user: User = Depends(current_user), db: Session = Depends(get_
 def get_analysis(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sim = get_sim(db, user, analysis_id)
     return _detail(db, sim, _app_for(db, sim), _issues(db, analysis_id))
+
+
+class ResearchRefresh(BaseModel):
+    query: str = Field(default="", max_length=300)
+    source_urls: list[str] = Field(default_factory=list, max_length=4)
+
+
+_research_lock = Lock()
+_researching: set[str] = set()
+
+
+@router.post("/analyses/{analysis_id}/research")
+def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    from .intelligence import _findings, _market
+    from ai_engine.intelligence import market_rag
+    from ai_engine.intelligence.strategy import build
+
+    sim = get_sim(db, user, analysis_id)
+    if not has_report(sim):
+        raise not_found("This report is not ready yet.")
+    app = _app_for(db, sim)
+    issues = _issues(db, analysis_id)
+    findings, _ = _findings(sim, issues)
+    name, target = app.application_name, (sim.test_configuration or {}).get("target_url") or app.target_url
+    intel = _intel(sim)
+    query = body.query.strip() or f"{name} {market_rag.domain_of(target)} تجارب عملاء بدائل ومقارنة"
+    with _research_lock:
+        if analysis_id in _researching:
+            raise ApiError(409, "research_in_progress", "Research is already running for this report.")
+        _researching.add(analysis_id)
+    try:
+        evidence, metadata = _market(query, name, target_url=target, source_urls=body.source_urls, independent=True)
+        old_market = intel.get("market") or {}
+        saved = old_market.get("evidence") or []
+        dedupe = {(str(row.get("url")), str(row.get("snippet"))) for row in saved}
+        merged = saved + [row for row in evidence if (str(row.get("url")), str(row.get("snippet"))) not in dedupe]
+        # Retain prior evidence IDs so existing strategy, roadmap and references remain readable.
+        market = market_rag.analyse(merged, questions=[query], product=name, target_url=target)
+        market["competitors"] = [row for row in old_market.get("competitors") or []
+                                 if row.get("basis") == "checked_comparable_offer"]
+        metadata["previous_evidence_kept"] = bool(saved)
+        from ai_engine.intelligence import optimization
+        budget = float(((sim.test_configuration or {}).get("simulation_settings") or {}).get("plan_budget_hours") or 40)
+        plan = intel.get("plan")
+        if findings and (evidence or not plan):
+            plan = optimization.build(findings, segments=market.get("segments") or [], budget_hours=budget)
+        proposed = build(name, target, market["evidence"], findings, plan, question=query)
+        old_strategy = intel.get("strategy") or {}
+        strategy = proposed
+        if any((old_strategy.get("sections") or {}).values()):
+            if any((proposed.get("sections") or {}).values()):
+                strategy = {**proposed, "sections": {**old_strategy["sections"], **{
+                    key: rows for key, rows in proposed["sections"].items() if rows
+                }}}
+            else:
+                strategy = {**old_strategy, "refresh_failure": proposed.get("reason_code")}
+        db.refresh(sim)
+        sim.report_summary = {**(sim.report_summary or {}), "intelligence": {
+            **_intel(sim), "market": market, "market_request": metadata, "strategy": strategy, "plan": plan or {},
+            "verified_sources": len({row["url"] for row in market["evidence"] if row["verified"]}),
+        }}
+        db.commit()
+        return _detail(db, sim, app, issues)
+    finally:
+        with _research_lock:
+            _researching.discard(analysis_id)
+
+
+@router.post("/analyses/{analysis_id}/action-plan")
+def generate_action_plan(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from ai_engine.intelligence.action_writer import write_plan
+
+    sim = get_sim(db, user, analysis_id)
+    if not has_report(sim):
+        raise not_found("This report is not ready yet.")
+    app = _app_for(db, sim)
+    issues = _issues(db, analysis_id)
+    plan = write_plan(_dossiers(sim, issues), app.application_name)
+    db.refresh(sim)
+    summary = dict(sim.report_summary or {})
+    if plan["status"] == "ready" or not (summary.get("action_plan") or {}).get("items"):
+        summary["action_plan"] = plan
+        sim.report_summary = summary
+        db.commit()
+    return plan
 
 
 @router.get("/analyses/{analysis_id}/progress")

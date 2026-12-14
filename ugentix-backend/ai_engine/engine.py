@@ -17,6 +17,7 @@ what was skipped.
 import logging
 import os
 import time
+from dataclasses import replace
 from typing import Callable
 
 from .agents import AGENT_CLASSES
@@ -41,7 +42,7 @@ log = logging.getLogger("ugentix.engine")
 DEFAULT_SETTINGS = {"max_steps": 300, "timeout_seconds": 300, "max_pages": 8, "page_budget": 0, "step_delay_ms": 250, "submit_forms": False, "nav_timeout_ms": 15000, "max_tabs": 25, "plan_budget_hours": 40}
 
 
-LIMITS = {"max_steps": (10, 1000), "timeout_seconds": (30, 900), "max_pages": (1, 20), "page_budget": (0, 20), "step_delay_ms": (0, 3000), "nav_timeout_ms": (2000, 60000), "max_tabs": (5, 60), "max_retries": (1, 5), "max_targets": (1, 6), "plan_budget_hours": (4, 400)}
+LIMITS = {"decision_budget": (1, 24), "max_steps": (10, 1000), "timeout_seconds": (30, 900), "max_pages": (1, 20), "page_budget": (0, 20), "step_delay_ms": (0, 3000), "nav_timeout_ms": (2000, 60000), "max_tabs": (5, 60), "max_retries": (1, 5), "max_targets": (1, 6), "plan_budget_hours": (4, 400)}
 
 #: Effort estimate per issue type, in engineering hours: the optimizer needs a number, so it gets a stated one.
 EFFORT_HOURS = {"broken_link": 3, "repeated_failure": 6, "incomplete_goal": 16, "missing_label": 6, "keyboard_trap": 12,
@@ -134,14 +135,22 @@ class RealEngine:
         target = config["target_url"]
         check_url(target, self.allow_private)  # raises UnsafeTarget -> backend marks the simulation as failed
         settings = sanitize_settings({**DEFAULT_SETTINGS, **(config.get("simulation_settings") or {})})
-        llm = LLMClient(self.llm_config or LLMConfig.from_env())
-        # Answers for this site are kept, so a second run against it does not pay for what is already known.
+        llm_config = self.llm_config or LLMConfig.from_env()
+        if self.llm_config is None and llm_config.mode == "require":
+            overrides = {}
+            if llm_config.provider == "gemini":
+                overrides["model"] = os.environ.get("UGENTIX_VISITOR_GEMINI_MODEL") or "gemini-3.5-flash-lite"
+            if llm_config.fallback_provider == "groq":
+                overrides["fallback_model"] = os.environ.get("UGENTIX_VISITOR_GROQ_MODEL") or "openai/gpt-oss-20b"
+            llm_config = replace(llm_config, max_retries=0, **overrides)
+        llm = LLMClient(llm_config)
+        # A new user submission must not replay a different run?s decisions.
+        if config.get("fresh_run"):
+            llm.disk_cache_enabled = False
         llm.set_site(target)
-        if llm.cfg.mode == "require" and not llm.cfg.ready:
-            raise RuntimeError(f"LLM_MODE=require but no model is configured. {llm.cfg.reason()}")
         analyzer = LLMAnalyzer(llm)
         goals = config.get("testing_goals") or []
-        goal_plan = analyzer.plan_goals(goals) if llm.ready else {}
+        goal_plan = analyzer.plan_goals(goals) if llm.ready and (len(goals) > 1 or llm.cfg.mode != "require") else {}
         # --- checkpoint / resume -----------------------------------------------------------------------------
         # One durable document per run: a provider switch, a crash or a stop can be resumed from the last agent
         # that finished instead of driving the browser through every completed step again.
@@ -191,7 +200,8 @@ class RealEngine:
             notes.append(f"Resumed from the checkpoint saved at {resume.updated_at}: "
                          f"{len(resume.completed_agents)} completed agent(s) were not run again.")
             checkpoint.say("system", f"resumed run {resume.run_id} after {resume.completed_agents}")
-        if llm.cfg.ready and not llm.available:
+        llm_unavailable_at_start = False
+        if (llm.cfg.ready or llm.cfg.mode == "require") and not llm.wait_for_short_cooldown(should_stop):
             notes.append("No LLM provider is available at the start of this run; " +
                          ("LLM_MODE=require, so the run stops here with its state saved."
                           if llm.cfg.mode == "require" else "the run continues on the rule-based path."))
@@ -199,10 +209,9 @@ class RealEngine:
             # stopped and every stage that needed a model says it did not run, in Arabic, on the analysis screen.
             checkpoint.provider = llm.provider_snapshot()
             store.save(checkpoint)
-            llm_unavailable_at_start = True
+            llm_unavailable_at_start = llm.cfg.mode == "require"
 
         llm_exhausted = False
-        llm_unavailable_at_start = False
         all_issues: list[dict] = []
         all_findings: list = []
         all_feedback: list[dict] = []
@@ -225,7 +234,7 @@ class RealEngine:
                     for rest in agents_cfg[idx:]:
                         sink.agent_status(rest["agent_id"], "stopped")
                     break
-                if should_stop() or (agent_failed and llm.cfg.mode == "require"):
+                if should_stop():
                     for rest in agents_cfg[idx:]:
                         sink.agent_status(rest["agent_id"], "stopped")
                     break
@@ -233,7 +242,7 @@ class RealEngine:
                     # already done in an earlier attempt: its issues, steps and graph nodes are already recorded
                     sink.agent_status(agent_id, "finished")
                     continue
-                if llm.cfg.mode == "require" and not llm.available:
+                if llm.cfg.mode == "require" and not llm.wait_for_short_cooldown(should_stop):
                     # The models ran out of quota mid-run. Stopping the whole analysis would leave the reader with
                     # nothing, so the run keeps everything it has collected and finishes: the remaining visitors
                     # are marked stopped, and the stages that needed a model report themselves as not run.
@@ -258,10 +267,11 @@ class RealEngine:
                                    llm=llm, analyzer=analyzer, goal_plan=goal_plan, persona=persona)
                 ctx.visited_pages = []
                 agent = AGENT_CLASSES[agent_type](agent_id, ctx, a.get("agent_settings"))
+                current_agent_failed = False
                 try:
                     agent.run()
                 except Exception as e:  # one agent crashing must not kill the whole simulation
-                    agent_failed = True
+                    agent_failed = current_agent_failed = True
                     log.exception("Agent %s crashed", agent_id)
                     tracker.record(agent_id, "agent_error", f"{agent_type} stopped unexpectedly", target, False, "AGENT_CRASHED", str(e)[:200])
                     notes.append(f"{agent_type} stopped early because of an internal error: {str(e)[:120]}")
@@ -270,7 +280,7 @@ class RealEngine:
                 # the defect key is taken before the LLM rewrites a description, or two agents' reports of the
                 # same defect would stop matching each other
                 keys = [defect_key(f) for f in new_findings]
-                if new_findings and analyzer.ready:
+                if new_findings and analyzer.ready and llm.cfg.mode != "require":
                     enriched = analyzer.enrich_findings(new_findings, target)
                     if enriched:
                         new_findings = enriched
@@ -308,7 +318,7 @@ class RealEngine:
                         cog_runs.append(agent.cog.run)
                         agent_events.extend(agent.cog.events())
                 feedback_items = agent_feedback(agent_type, steps, pairs, len(ctx.visited_pages))
-                if feedback_items and analyzer.ready:
+                if feedback_items and analyzer.ready and llm.cfg.mode != "require":
                     stats = {"steps": len(steps), "ok": sum(1 for s in steps if s.ok), "pages": len(ctx.visited_pages),
                              "issues": len(new_findings)}
                     findings_payload = [{"issue_type": f.issue_type, "severity": f.severity, "description": f.description}
@@ -319,24 +329,26 @@ class RealEngine:
                 for ftype, text, ids, rec in feedback_items:
                     sink.feedback(agent_id, ftype, text, ids, rec)
                     all_feedback.append({"agent_id": agent_id, "feedback_type": ftype, "feedback_description": text})
-                sink.agent_status(agent_id, "stopped" if user_stop() or agent_failed else "finished")
+                navigation_failed = not ctx.visited_pages and any(
+                    step.action_type == "navigation" and not step.ok for step in steps)
+                incomplete_agent = should_stop() or current_agent_failed or navigation_failed
+                sink.agent_status(agent_id, "stopped" if incomplete_agent else "finished")
                 # last safe checkpoint: this agent's memory, persona state, the graph and the browser session
                 try:
-                    if agent_failed:
-                        raise RuntimeError("Agent did not complete; checkpoint not advanced")
-                    checkpoint.complete_agent(
-                        agent_id,
-                        memory={"visited_pages": list(ctx.visited_pages), "checks": len(ctx.checks),
-                                "steps": len(steps)},
-                        persona=(agent.cog.summary() if getattr(agent, "cog", None) is not None else None),
-                        notes=[n for n in notes[-3:]])
+                    if not incomplete_agent:
+                        checkpoint.complete_agent(
+                            agent_id,
+                            memory={"visited_pages": list(ctx.visited_pages), "checks": len(ctx.checks),
+                                    "steps": len(steps)},
+                            persona=(agent.cog.summary() if getattr(agent, "cog", None) is not None else None),
+                            notes=[n for n in notes[-3:]])
                     checkpoint.record_steps([{"agent_id": s.agent_id, "action": s.action_type, "url": s.page_url,
                                               "ok": bool(s.ok)} for s in tracker.steps])
                     checkpoint.browser = {"url": browser.current_url(),
                                           "storage_state": browser.save_storage_state()}
                     checkpoint.behaviour_graph = builder.graph.to_dict()
                     checkpoint.provider = llm.provider_snapshot()
-                    checkpoint.say("assistant", f"{agent_type} finished {len(steps)} step(s) on {target}")
+                    checkpoint.say("assistant", f"{agent_type} recorded {len(steps)} step(s) on {target}")
                     store.save(checkpoint)
                 except Exception as exc:  # a checkpoint that cannot be written must not fail the simulation
                     log.warning("checkpoint save failed: %s", exc)
@@ -349,10 +361,12 @@ class RealEngine:
         if limits["hit"] and not user_stop():
             notes.append(f"The simulation stopped early because it reached {limits['hit']}. Raise max_steps / timeout_seconds in the simulation settings to explore more.")
         if llm.failures:
-            notes.append(f"{llm.failures} model call(s) failed (rate limit, quota or network); those steps fell back to the "
-                         f"rule-based path. {llm.describe()['reason']}")
+            notes.append(f"{llm.failures} model call(s) failed after the available provider attempts. "
+                         f"{llm.describe()['reason']}")
         if llm.budget_exhausted:
-            notes.append(f"The LLM call budget ({llm.cfg.max_calls} calls) ran out, so the rest of the run used rule-based decisions. Raise LLM_MAX_CALLS to allow more.")
+            message = ("Agent progress was saved when the model budget ran out." if llm.cfg.mode == "require"
+                       else "The remaining steps used rule-based decisions.")
+            notes.append(f"The model call budget ({llm.cfg.max_calls} calls) ran out. {message}")
         provider_snapshot = llm.provider_snapshot()
         if provider_snapshot["switches"]:
             notes.append(f"The model provider switched {provider_snapshot['switches']} time(s) during this run and "

@@ -102,9 +102,6 @@ class BaseAgent:
             detail = {"action": description, "error": error_code or message or ""}
             proof = self.b.capture_evidence("failed_action", detail)
             shots = [proof] if proof else []
-            preview = self.b.capture_fix_preview("failed_action", detail)
-            if preview:
-                shots.append(preview)
             if shots:
                 meta["evidence"] = shots
         step = self.ctx.tracker.record(self.agent_id, action_type, description, url, ok, error_code, message, **meta)
@@ -115,7 +112,7 @@ class BaseAgent:
         evidence = self.b.capture_evidence(kind, detail)
         shots = [evidence] if evidence else []
         # The second picture: the same element with the change applied in memory, captured and then undone.
-        preview = self.b.capture_fix_preview(kind, detail)
+        preview = self.b.capture_fix_preview(kind, evidence) if evidence else None
         if preview:
             shots.append(preview)
         self.ctx.checks.append(PageCheck(self.agent_id, kind, url, {**detail, **({"evidence": shots} if shots else {})}))
@@ -179,26 +176,26 @@ class BaseAgent:
     def catalog(self, obs: Observation) -> list[dict]:
         """The elements the model may act on, using the browser's own element ids."""
         out: list[dict] = []
-        for l in obs.links:
+        for l in obs.links[:16]:
             href = l["href"]
             if not href.startswith(("http://", "https://")) or not same_origin(href, self.ctx.base_url):
                 continue
             out.append({"id": l["i"], "kind": "link", "text": (l.get("text") or l.get("name") or "")[:70],
                         "href": href[:200], "risky": is_risky(l), "disabled": False})
-        for b in obs.buttons:
+        for b in obs.buttons[:8]:
             out.append({"id": b["i"], "kind": "button", "text": (b.get("text") or b.get("name") or "")[:70],
                         "type": b.get("type"), "risky": is_risky(b), "disabled": bool(b.get("disabled"))})
-        for f in obs.inputs:
+        for f in obs.inputs[:6]:
             out.append({"id": f["i"], "kind": "input", "type": f.get("type"),
                         "text": (f.get("label") or f.get("name") or f.get("type") or "")[:60],
                         "sensitive": is_sensitive_input(f), "risky": False, "disabled": False})
-        return out[:40]
+        return out
 
     def page_state(self, obs: Observation, objective: str, step: int, history: list[dict], **extra) -> dict:
         state = {
-            "step": step, "objective": objective, "visited_pages": self.ctx.visited_pages[-20:],
-            "page": {"url": obs.url, "title": obs.title[:120], "headings": obs.headings[:10], "text": obs.text[:900]},
-            "elements": self.catalog(obs), "history": history[-8:], **extra,
+            "step": step, "objective": objective, "visited_pages": self.ctx.visited_pages[-8:],
+            "page": {"url": obs.url, "title": obs.title[:120], "headings": obs.headings[:6], "text": obs.text[:520]},
+            "elements": self.catalog(obs), "history": history[-4:], **extra,
         }
         if self.cog is not None and self.cog.enabled:
             p = self.cog.persona
@@ -217,8 +214,8 @@ class BaseAgent:
         None means the LLM is not available: the caller falls back to its rule-based path.
         """
         if not self.decider:
-            if self.ctx.llm is not None and self.ctx.llm.cfg.mode == "require" and not self.ctx.llm.available:
-                raise RuntimeError("Required LLM unavailable or budget exhausted")
+            if self.ctx.llm is not None and self.ctx.llm.cfg.mode == "require":
+                raise RuntimeError("No AI provider can choose the next step.")
             return None
         state = self.page_state(obs, objective, step, history, **extra)
         key = self._page_key(obs, state)
@@ -226,14 +223,17 @@ class BaseAgent:
         if planned is not None:
             return planned
         reply = self.decider.propose(objective, state)
+        if (reply is None and self.ctx.llm is not None and self.ctx.llm.cfg.mode == "require"
+                and self.ctx.llm.wait_for_short_cooldown(self.stopped)):
+            reply = self.decider.propose(
+                objective + " Return one JSON object with one permitted option, or finish if the objective is blocked.",
+                state,
+            )
         if reply is None:
             if self.ctx.llm is not None:
+                if self.ctx.llm.cfg.mode == "require":
+                    raise RuntimeError("No AI provider returned a usable decision. Progress was saved.")
                 self.ctx.llm.fallback_steps += 1
-                # One failed decision is not the same as having no model: a rate-limited call that the
-                # provider manager could not retry inside its budget falls back to the rule-based path for
-                # that step, and the run records it. Only losing every provider stops the agent.
-                if self.ctx.llm.cfg.mode == "require" and not self.ctx.llm.available:
-                    raise RuntimeError("Required LLM unavailable: no provider answered")
             return None
         self.note_findings(obs, reply.findings)
         chosen = self.choose_with_persona(reply, obs, step)

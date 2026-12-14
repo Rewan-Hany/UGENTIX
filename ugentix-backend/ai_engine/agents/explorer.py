@@ -17,7 +17,7 @@ class ExplorerAgent(BaseAgent):
     # --- LLM-driven exploration ---
     def run_llm(self) -> None:
         max_pages = int(self.setting("max_pages", 8))
-        budget = max(6, max_pages * 3)
+        budget = min(max(6, max_pages * 3), int(self.setting("decision_budget", max(6, max_pages * 3))))
         res = self.navigate(self.ctx.base_url, "Opened the start page")
         if not res.ok:
             return

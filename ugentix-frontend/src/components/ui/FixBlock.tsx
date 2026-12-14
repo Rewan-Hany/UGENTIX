@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { codeTitle } from '../../i18n/findings';
-import { Reveal } from './Reveal';
 import './ui.css';
 
 /**
@@ -53,9 +52,7 @@ export function FixBlock({ code, params, recommendation, ar }: {
         </div>
       )}
       {recommendation && (
-        <Reveal summary={ar ? 'نص التوصية الأصلي' : 'The original wording'}>
-          <p className="settings-note" style={{ margin: 0 }}>{recommendation}</p>
-        </Reveal>
+        <p dir="auto" style={{ margin: 0 }}>{recommendation}</p>
       )}
     </div>
   );

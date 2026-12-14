@@ -45,6 +45,7 @@ def _start(db: Session, user: User, app: Application, config: dict) -> dict:
     llm = LLMConfig.from_env()
     if llm.mode == "require" and not llm.ready:
         raise ApiError(409, "llm_missing", "Configure Gemini or the fallback provider before starting an AI run.")
+    config = {**config, "fresh_run": True}
     test_id = new_id("test")
     enabled = [a for a in config["selected_agents"] if a.get("enabled", True)]
     with _SUBMIT_LOCK:
@@ -147,11 +148,15 @@ def submit_quick_test(body: QuickTestRequest, user: User = Depends(current_user)
                           target_url=body.target_url, description="")
         db.add(app)
         db.commit()
+    # Reserve model calls for all four visitors and the two report writers.
+    decisions = min(8, max(2, body.time_budget_minutes or 5))
     config = {
         "target_url": body.target_url,
         "market_research": body.market_research,
         "market_query": body.market_query,
-        "selected_agents": [{"agent_id": agent_id, "agent_type": agent_type, "agent_settings": {}, "enabled": True}
+        "selected_agents": [{"agent_id": agent_id, "agent_type": agent_type, "agent_settings": {
+                                "decision_budget": max(2, decisions // 2) if agent_id == "agent_goal" else decisions
+                            }, "enabled": True}
                             for agent_id, agent_type in DEFAULT_VISITORS],
         "testing_goals": derive_goals(body.target_url),
         "simulation_settings": {k: v for k, v in (("max_pages", body.max_pages),

@@ -159,11 +159,12 @@ class BrowserSession:
               if (!el && kind === 'images_missing_alt') el = document.querySelector('img:not([alt])');
               if (!el && kind === 'unnamed_controls') el = Array.from(document.querySelectorAll('button,a')).find(e => !(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim());
               if (!el && kind === 'failed_action') { el=document.activeElement; if (!el || el===document.body) el=document.elementFromPoint(innerWidth/2,innerHeight/2); }
+              if (el && ['unlabeled_inputs', 'images_missing_alt', 'unnamed_controls'].includes(kind)) el.scrollIntoView({block:'center', inline:'nearest'});
               if (el) { el.dataset.ugxEvidence='1'; el.dataset.ugxEvidenceOutline=el.style.outline||''; el.style.outline='4px solid #e11d48'; el.style.outlineOffset='3px'; }
               if (!el) return {markup:'',text:''};
               const r = el.getBoundingClientRect();
               return {markup: el.outerHTML.slice(0,1200), text: (el.innerText||el.value||el.getAttribute('aria-label')||'').slice(0,300),
-                      box: {x: Math.round(r.x + scrollX), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height)},
+                      box: {x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height)},
                       viewport: {width: innerWidth, height: innerHeight}};
             }""", {"selector": selector, "kind": kind})
         except Exception:
@@ -178,82 +179,71 @@ class BrowserSession:
         except Exception:
             return None
 
-    def capture_fix_preview(self, kind: str, detail: dict) -> dict | None:
-        """The same page with the change applied in memory, captured and then undone.
-
-        This is a preview, not the site: the change lives in the loaded page for the length of one screenshot and is
-        reverted immediately. Only changes that are safe to make in memory are made - removing an error styling
-        class, giving an unlabelled field a name, describing an image - and the capture says which of them it was.
-        """
-        if self.page is None:
+    def capture_fix_preview(self, kind: str, evidence: dict) -> dict | None:
+        """Capture a temporary, reversible fix on the exact element in the before shot."""
+        if self.page is None or kind not in ("unlabeled_inputs", "images_missing_alt", "unnamed_controls"):
+            return None
+        before = evidence.get("file")
+        if not before or evidence.get("page_url") != self.page.url or not evidence.get("highlighted"):
             return None
         import uuid
-        selector = ""
-        sample = str(detail.get("sample") or detail.get("element") or "")
-        if sample.startswith(("input#", "textarea#", "select#", "input[name=", "textarea[name=", "select[name=")):
-            selector = sample
         try:
-            result = self.page.evaluate("""({selector, kind}) => {
+            result = self.page.evaluate("""(kind) => {
+              const el = document.querySelector('[data-ugx-evidence="1"]');
+              if (!el) return null;
               const undo = [];
-              const find = () => {
-                let el = null;
-                if (selector) { try { el = document.querySelector(selector); } catch {} }
-                // Prefer a field that is visibly marked as wrong right now: that state is the thing to remove.
-                if (!el) el = Array.from(document.querySelectorAll('input,textarea,select')).find(e => /(^|[-_])(error|invalid|danger|has-error)([-_]|$)/i.test(e.className || '') || e.getAttribute('aria-invalid') === 'true');
-                if (!el && kind === 'unlabeled_inputs') el = document.querySelector('input:not([aria-label]):not([id]),textarea:not([aria-label]):not([id]),select:not([aria-label]):not([id])');
-                if (!el && kind === 'images_missing_alt') el = document.querySelector('img:not([alt])');
-                if (!el && kind === 'unnamed_controls') el = Array.from(document.querySelectorAll('button,a')).find(e => !(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim());
-                if (!el) el = document.querySelector('[data-ugx-evidence="1"]');
-                if (!el && kind === 'failed_action') { el = document.activeElement; if (!el || el === document.body) el = document.elementFromPoint(innerWidth/2, innerHeight/2); }
-                return el;
-              };
-              const el = find();
-              if (!el) return {changed: false, why: 'the element was not on the page any more'};
-              let what = '';
-              let code = '';
-              const errorClasses = Array.from(el.classList).filter(c => /(^|[-_])(error|invalid|danger|has-error)([-_]|$)/i.test(c));
-              if (errorClasses.length) {
-                const before = el.className;
-                el.classList.remove(...errorClasses);
-                undo.push(() => { el.className = before; });
-                what = 'removed the error styling: ' + errorClasses.join(', ')
-                code = 'removed_error_class'
-              } else if (kind === 'images_missing_alt' || (el.tagName === 'IMG' && !el.getAttribute('alt'))) {
-                const alt = (el.getAttribute('src') || '').split('/').pop().replace(/[-_]/g, ' ').slice(0, 60) || 'صورة';
-                const had = el.getAttribute('alt');
-                el.setAttribute('alt', alt);
-                undo.push(() => { had === null ? el.removeAttribute('alt') : el.setAttribute('alt', had); });
-                what = 'described the image'
-                code = 'image_alt'
-              } else if (el.getAttribute('aria-label') === null) {
-                const label = el.getAttribute('placeholder') || el.getAttribute('name') || (el.innerText || '').trim().slice(0, 40) || 'حقل';
+              let code;
+              let label;
+              if (kind === 'unlabeled_inputs' && el.matches('input, textarea, select')
+                  && !el.labels?.length && !el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
+                label = (el.getAttribute('placeholder') || el.getAttribute('name') || '').trim();
+                if (!label) return null;
+                const previousId = el.getAttribute('id');
+                const labelEl = document.createElement('label');
+                if (!previousId) el.id = 'ugx-preview-input-' + Math.random().toString(36).slice(2);
+                labelEl.htmlFor = el.id;
+                labelEl.textContent = label;
+                labelEl.style.cssText = 'display:block;color:#14532d;font-weight:600;margin:0 0 4px';
+                el.before(labelEl);
+                undo.push(() => { labelEl.remove(); if (previousId === null) el.removeAttribute('id'); });
+                code = 'visible_label';
+              } else if (kind === 'images_missing_alt' && el.tagName === 'IMG' && !el.hasAttribute('alt')) {
+                label = (el.closest('figure')?.querySelector('figcaption')?.textContent || el.title || '').trim();
+                if (!label) return null;
+                el.setAttribute('alt', label);
+                undo.push(() => el.removeAttribute('alt'));
+                code = 'image_alt';
+              } else if (kind === 'unnamed_controls' && el.matches('button,a') && !el.innerText.trim()
+                         && !el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby') && !el.title) {
+                label = (el.querySelector('svg title')?.textContent || '').trim();
+                if (!label) return null;
                 el.setAttribute('aria-label', label);
                 undo.push(() => el.removeAttribute('aria-label'));
-                what = 'gave the element a name'
-                code = 'aria_label'
+                code = 'aria_label';
+              } else {
+                return null;
               }
-              if (!what) return {changed: false, why: 'no safe change could be made in memory'};
-              const had = el.style.outline, hadOff = el.style.outlineOffset;
-              el.style.outline = '4px solid #16a34a'; el.style.outlineOffset = '3px';
-              undo.push(() => { el.style.outline = had; el.style.outlineOffset = hadOff; });
+              const oldOutline = el.style.outline;
+              el.style.outline = '4px solid #16a34a';
+              undo.push(() => { el.style.outline = oldOutline; });
+              window.__ugxUndoFix = () => { undo.reverse().forEach(f => f()); delete window.__ugxUndoFix; };
               const r = el.getBoundingClientRect();
-              window.__ugxUndoFix = () => { undo.reverse().forEach(f => { try { f(); } catch {} }); delete window.__ugxUndoFix; };
-              return {changed: true, what, code,
-                      box: {x: Math.round(r.x + scrollX), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height)},
+              return {code, label: label.slice(0, 150),
+                      box: {x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height)},
                       viewport: {width: innerWidth, height: innerHeight}};
-            }""", {"selector": selector, "kind": kind})
-        except Exception:
-            return None
-        if not result or not result.get("changed"):
-            return None
-        try:
-            self.evidence_dir.mkdir(parents=True, exist_ok=True)
+            }""", kind)
+            if not result:
+                return None
             name = f"{uuid.uuid4().hex}.png"
-            self.page.screenshot(path=str(self.evidence_dir / name), full_page=False, animations="disabled")
+            path = self.evidence_dir / name
+            screenshot = self.page.screenshot(full_page=False, animations="disabled")
+            if screenshot == (self.evidence_dir / before).read_bytes():
+                return None
+            path.write_bytes(screenshot)
             return {"type": "fix_preview", "file": name, "page_url": self.page.url, "captured_at": time.time(),
-                    "label": "preview after the change", "preview": True, "change": result.get("what", ""),
-                    "change_code": result.get("code", ""),
-                    "box": result.get("box"), "viewport": result.get("viewport")}
+                    "label": "preview after the change", "preview": True, "preview_of": before,
+                    "change": result["label"], "change_code": result["code"],
+                    "box": result["box"], "viewport": result["viewport"]}
         except Exception:
             return None
         finally:
@@ -332,7 +322,7 @@ class BrowserSession:
             return NavResult(False, url, error_code="BLOCKED_TARGET", message=str(e))
         t0 = time.perf_counter()
         try:
-            resp = self.page.goto(url, wait_until="load", timeout=self.nav_timeout_ms)
+            resp = self.page.goto(url, wait_until="domcontentloaded", timeout=self.nav_timeout_ms)
         except Exception as e:  # timeout, DNS, connection refused, aborted
             msg = str(e).splitlines()[0][:200]
             code = "NAVIGATION_TIMEOUT" if "Timeout" in msg else "NAVIGATION_FAILED"
@@ -425,7 +415,7 @@ class BrowserSession:
 
     def back(self) -> str:
         try:
-            self.page.go_back(wait_until="load", timeout=self.nav_timeout_ms)
+            self.page.go_back(wait_until="domcontentloaded", timeout=self.nav_timeout_ms)
         except Exception:
             pass
         return self.page.url

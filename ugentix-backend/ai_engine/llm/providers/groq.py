@@ -74,6 +74,9 @@ class GroqProvider(BaseProvider):
                          "max_tokens": request.max_tokens or self.cfg.max_output_tokens}
         if request.json_mode or request.json_schema:
             payload["response_format"] = {"type": "json_object"}
+            if payload["model"] in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+                payload["reasoning_effort"] = "low"
+                payload["reasoning_format"] = "hidden"
         if request.tools:
             payload["tools"] = [{"type": "function",
                                  "function": {"name": str(t.get("name") or "")[:64],

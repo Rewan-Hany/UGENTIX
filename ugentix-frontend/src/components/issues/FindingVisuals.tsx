@@ -11,11 +11,13 @@ import './finding-visuals.css';
  * own page it is one sentence saying it could not be captured.
  */
 const CHANGE_AR: Record<string, string> = {
+  visible_label: 'اتضاف اسم ظاهر جنب الحقل',
   aria_label: 'اتسمى باسم واضح يتقرا على قارئ الشاشة',
   image_alt: 'الصورة اتوصفت بكلام بدل ما تكون من غير وصف',
   removed_error_class: 'العلامة الحمراء اتشالت من العنصر',
 };
 const CHANGE_EN: Record<string, string> = {
+  visible_label: 'a visible label was added beside the field',
   aria_label: 'given a name a screen reader can read',
   image_alt: 'described in words',
   removed_error_class: 'the red error mark removed',
@@ -26,11 +28,15 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
   const ar = language === 'ar';
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState(false);
-  const [fixIsPreview, setFixIsPreview] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [fixChange, setFixChange] = useState('');
 
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    setUrls({});
+    setFailed(false);
+    setLoaded(false);
+    setFixChange('');
     const made: string[] = [];
     const load = async () => {
       const token = getToken();
@@ -38,25 +44,31 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
       for (const kind of ['evidence', 'fix']) {
         try {
           const res = await fetch(`/api/issues/${issueId}/visual/${kind}`, {
+            signal: controller.signal, cache: 'no-store',
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           });
-          if (!res.ok) throw new Error(String(res.status));
+          if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) continue;
           if (kind === 'fix') {
-            setFixIsPreview(res.headers.get('X-Visual-Kind') === 'preview');
+            if (res.headers.get('X-Visual-Paired') !== 'true') continue;
+            if (controller.signal.aborted) return;
             setFixChange(res.headers.get('X-Visual-Change') || '');
           }
           const blob = await res.blob();
+          if (controller.signal.aborted) return;
           const url = URL.createObjectURL(blob);
           made.push(url);
           next[kind] = url;
         } catch {
-          if (alive) setFailed(true);
+          if (controller.signal.aborted) return;
         }
       }
-      if (alive && Object.keys(next).length) setUrls(next);
+      if (controller.signal.aborted) return;
+      setUrls(next);
+      setFailed(!Object.keys(next).length);
+      setLoaded(true);
     };
     load();
-    return () => { alive = false; made.forEach((u) => URL.revokeObjectURL(u)); };
+    return () => { controller.abort(); made.forEach((u) => URL.revokeObjectURL(u)); };
   }, [issueId]);
 
   if (failed && !Object.keys(urls).length) {
@@ -67,9 +79,7 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
 
   const shots = [
     { kind: 'evidence', caption: ar ? 'المشكلة هنا' : 'The problem, marked' },
-    { kind: 'fix', caption: ar
-        ? (fixIsPreview ? 'معاينة بعد التعديل (مش صورة من الموقع)' : 'ده اللي تغيّره')
-        : (fixIsPreview ? 'Preview after the change (not the site itself)' : 'What to change'),
+    { kind: 'fix', caption: ar ? 'معاينة بعد تطبيق الإصلاح' : 'Preview after applying the fix',
       note: ar ? CHANGE_AR[fixChange] ?? '' : CHANGE_EN[fixChange] ?? '' },
   ].filter((s) => urls[s.kind]);
 
@@ -86,6 +96,10 @@ export function FindingVisuals({ issueId, explainMissing = false }: { issueId: s
           </figcaption>
         </figure>
       ))}
+      {loaded && explainMissing && !urls.fix && <p className="fv-missing">
+        {ar ? 'الجولة دي فيها دليل قبل الإصلاح. معاينة بعد التعديل بتظهر لما التطبيق يقدر يجرّب الإصلاح على العنصر.' :
+          'This run shows the original evidence. An after preview appears when the fix can be applied to the element.'}
+      </p>}
     </div>
   );
 }

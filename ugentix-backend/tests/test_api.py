@@ -113,11 +113,8 @@ class ApiTests(unittest.TestCase):
         agents = [{"agent_id": f"agent_{k}", "agent_type": k, "agent_settings": {}, "enabled": True}
                   for k in ("ExplorerAgent", "GoalOrientedAgent")]
         with api_plumbing():
-            # The market pass is a network stage; this test drives the API's plumbing, so it is switched off here
-            # rather than left to reach for live sources and decide the test's runtime.
             sub = self.c.post("/api/tests", headers=auth(t), json={"application_id": app_["application_id"], "test_configuration": {
-                "target_url": "https://flow.example.com", "selected_agents": agents, "testing_goals": ["Find the contact page"],
-                "simulation_settings": {}, "market_research": False}})
+                "target_url": "https://flow.example.com", "selected_agents": agents, "testing_goals": ["Find the contact page"], "simulation_settings": {}}})
             self.assertEqual(sub.status_code, 202, sub.text)
             body = sub.json()
             self.assertEqual((body["submission_status"], body["simulation_started"]), ("accepted", True))
@@ -170,7 +167,7 @@ class ApiTests(unittest.TestCase):
         app_ = self.c.post("/api/applications", headers=auth(t), json={"application_name": "Prefs", "target_url": "https://p.example.com"}).json()
         with api_plumbing():
             sub = self.c.post("/api/tests", headers=auth(t), json={"application_id": app_["application_id"], "test_configuration": {
-                "market_research": False, "target_url": "https://p.example.com", "selected_agents": [{"agent_id": "agent_x", "agent_type": "ExplorerAgent"}], "testing_goals": ["g"]}}).json()
+                "target_url": "https://p.example.com", "selected_agents": [{"agent_id": "agent_x", "agent_type": "ExplorerAgent"}], "testing_goals": ["g"]}}).json()
             self.wait_done(t, sub["simulation_id"])
         self.assertEqual(self.c.get("/api/account/notifications", headers=auth(t)).json(), [])
 

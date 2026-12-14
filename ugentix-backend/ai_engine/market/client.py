@@ -11,13 +11,14 @@ status and its limitations, because that is what the evidence layer accepts.
 from __future__ import annotations
 
 import os
+from itertools import chain
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
 from .extract import (ClaimExtractor, Competitor, CompetitorExtractor, evidence_module, new_store,
                       source_type_for)
-from .quality import assess_source
+from .quality import TRADE, assess_source
 from .fetch import FetchPolicy, PageFetcher, playwright_available
 from .htmlpage import beautifulsoup_available, parse_html
 from .providers import SearchRouter
@@ -31,6 +32,7 @@ from .types import (
     MarketError,
     SearchResponse,
     domain_of,
+    normalize_url,
 )
 
 AVAILABLE, DEGRADED, MISSING = "available", "degraded", "missing"
@@ -126,10 +128,11 @@ class MarketBrief:
     per_domain: int = 0  # 0 means "use the client default"
     exclude_domains: list[str] = field(default_factory=list)
     render: str = "auto"
+    source_urls: list[str] = field(default_factory=list)
 
     def build_queries(self) -> list[str]:
         if self.queries:
-            return [q for q in (s.strip() for s in self.queries) if q]
+            return list(dict.fromkeys(q.strip() for q in self.queries if q.strip()))
         subject = (self.product or self.category).strip()
         out: list[str] = []
         if subject:
@@ -263,7 +266,7 @@ class MarketIntelligence:
                                      ()))
         else:
             caps.add(CapabilityEntry("search", "backend", AVAILABLE,
-                                     f"router will try: {', '.join(s.name for s in statuses)}", (), ()))
+                                     f"router will try: {', '.join(s.name for s in statuses if s.configured)}"))
         try:
             import httpx  # noqa: F401
 
@@ -303,17 +306,27 @@ class MarketIntelligence:
         return self.fetcher.fetch(url, render=render)
 
     # -- research -----------------------------------------------------------------------------------------
-    def _collect(self, brief: MarketBrief, results: Sequence[Any]) -> tuple[list[str], list[str]]:
+    def _collect(self, brief: MarketBrief, results: Iterable[Any]) -> tuple[list[str], list[str]]:
         """Order candidate URLs: keep the search order, cap per domain, drop excluded domains."""
         chosen: list[str] = []
         notes: list[str] = []
         per_domain: dict[str, int] = {}
         excluded = {d.lower() for d in brief.exclude_domains}
+        explicit = set()
+        for link in brief.source_urls:
+            try:
+                explicit.add(normalize_url(link))
+            except (MarketError, ValueError):
+                continue
         per_domain_cap = max(1, int(brief.per_domain or self.max_per_domain))
         for hit in results:
             url = hit.url if hasattr(hit, "url") else str(hit)
+            try:
+                url = normalize_url(url)
+            except (MarketError, ValueError):
+                continue
             domain = domain_of(url)
-            if domain in excluded:
+            if url not in explicit and any(domain == blocked or domain.endswith("." + blocked) for blocked in excluded):
                 continue
             if per_domain.get(domain, 0) >= per_domain_cap:
                 notes.append(f"skipped {url}: already {per_domain_cap} sources from {domain}")
@@ -335,7 +348,7 @@ class MarketIntelligence:
         if source_type_for(fetch.final_url or fetch.url, page) == "review":
             # A review site is not a vendor: its claims are evidence, but it must not become a competitor profile.
             return len(items)
-        if quality.is_weak:
+        if quality.is_weak or quality.tier == TRADE:
             # A template or keyword farm is not a vendor either: keep its claims (labelled) but no profile.
             return len(items)
         competitor, comp_items = self.competitors.from_page(fetch, page, quality)
@@ -347,7 +360,8 @@ class MarketIntelligence:
             existing.claims.extend(c for c in competitor.claims if c not in existing.claims)
             existing.features.extend(f for f in competitor.features if f not in existing.features)
             existing.prices.extend(p for p in competitor.prices
-                                   if not any(q.amount == p.amount and q.currency == p.currency
+                                   if not any((q.amount, q.currency, q.period, q.plan) ==
+                                              (p.amount, p.currency, p.period, p.plan)
                                               for q in existing.prices))
             existing.evidence_ids.extend(competitor.evidence_ids)
             existing.sources.extend(s for s in competitor.sources if s not in existing.sources)
@@ -387,7 +401,9 @@ class MarketIntelligence:
         if not any(s.configured for s in self.router.statuses()):
             notes.append("no search provider is configured, so this report contains only the URLs supplied to "
                          "research_from_urls(); nothing was discovered automatically")
-        if not read:
+        if read and not store.all():
+            notes.append("the readable pages did not yield any citable evidence")
+        if not store.all():
             status = NO_SOURCES
         elif len(read) < len(sources):
             status = PARTIAL
@@ -400,27 +416,35 @@ class MarketIntelligence:
     def research(self, brief: MarketBrief) -> MarketReport:
         caps = self.capabilities()
         queries = brief.build_queries()
+        if not caps.search_available and brief.source_urls:
+            report = self.research_from_urls(brief.source_urls, brief=brief)
+            if report.evidence and queries:
+                report.status = PARTIAL
+            return report
         if not caps.search_available:
             note = (self.router.unavailable_note() +
                     "; nothing was searched and no evidence was invented. "
                     "Use research_from_urls([...]) with the pages you want read.")
             return MarketReport(brief=brief, status=SEARCH_UNAVAILABLE, queries=queries, search=[], sources=[],
                                 store=new_store(), competitors=[], capabilities=caps, notes=[note])
+        if not queries and brief.source_urls:
+            return self.research_from_urls(brief.source_urls, brief=brief)
         if not queries:
             return MarketReport(brief=brief, status=NO_SOURCES, queries=[], search=[], sources=[], store=new_store(),
                                 competitors=[], capabilities=caps,
                                 notes=["the brief named no product, category, competitor or question, so there was "
                                        "nothing to search for"])
         searches: list[SearchResponse] = []
-        hits: list[Any] = []
         notes: list[str] = []
         for query in queries:
             response = self.search(query, max_results=brief.max_results)
             searches.append(response)
-            hits.extend(response.results)
             if response.status != OK:
                 notes.append(f"search failed for {query!r}: {response.note}")
-        urls, collection_notes = self._collect(brief, hits)
+        # Interleave result ranks so the pricing query cannot fill the whole review or alternatives budget.
+        ranked = (response.results[rank] for rank in range(max((len(r.results) for r in searches), default=0))
+                  for response in searches if rank < len(response.results))
+        urls, collection_notes = self._collect(brief, chain(brief.source_urls, ranked))
         notes.extend(collection_notes)
         if not urls:
             notes.append("the search returned no usable URLs; nothing was fetched")
@@ -431,6 +455,8 @@ class MarketIntelligence:
         report.search = searches
         report.capabilities = caps
         report.notes = notes + report.notes
+        if report.evidence and any(response.status != OK for response in searches):
+            report.status = PARTIAL
         return report
 
     def close(self) -> None:

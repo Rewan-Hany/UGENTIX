@@ -39,6 +39,7 @@ Nothing here reads or prints a key: it is only put in the request header by the 
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -273,25 +274,6 @@ class LLMClient:
     def provider_snapshot(self) -> dict:
         return self._manager.snapshot()
 
-    def soonest_recovery(self) -> float | None:
-        """Seconds until a configured provider can answer again, or None when one can answer now.
-
-        A free key that hit its per-minute ceiling comes back in under a minute, and a section that comes out empty
-        because of that is a failure the reader sees. The caller waits out the soonest cooldown instead of giving up;
-        a spent daily quota is left alone, so a run never sits on one.
-        """
-        snapshot = self.provider_snapshot()
-        if snapshot.get("available"):
-            return 0.0
-        waits = []
-        for row in snapshot.get("providers") or []:
-            if not row.get("configured"):
-                continue
-            left = (row.get("health") or {}).get("cooldown_remaining_s")
-            if left is not None:
-                waits.append(float(left))
-        return min(waits) if waits else None
-
     def describe(self) -> dict:
         snapshot = self._manager.snapshot()
         return {
@@ -373,13 +355,13 @@ class LLMClient:
 
     # --- public API ------------------------------------------------------------------------------------
     def complete(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
-                 temperature: float | None = None, purpose: str = "") -> LLMResult:
+                 temperature: float | None = None, purpose: str = "", *, json_mode: bool = False) -> LLMResult:
         # The same question, asked again in the same run, is answered from memory: two agents that see the same page
         # state produce the same prompt, and a free key cannot afford to pay for it twice.
         key = None
         if self.cache_enabled:
             import hashlib
-            key = hashlib.sha256(f"{model or self.cfg.model}\x00{system}\x00{user}\x00{max_tokens}".encode()).hexdigest()
+            key = hashlib.sha256(f"{model or self.cfg.model}\x00{system}\x00{user}\x00{max_tokens}\x00{json_mode}".encode()).hexdigest()
             hit = self._cache.get(key)
             if hit is None:
                 hit = self._disk_get(key)
@@ -400,7 +382,7 @@ class LLMClient:
             raise LLMError(f"The LLM call budget for this simulation ({self.cfg.max_calls} calls) is used up.")
         self.attempts += 1
         request = ModelRequest(system=system, user=user, model=model, max_tokens=max_tokens,
-                               temperature=temperature)
+                               temperature=temperature, json_mode=json_mode)
         try:
             response = self._manager.complete(request)
         except ProviderError:
@@ -421,8 +403,26 @@ class LLMClient:
     def complete_json(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
                       temperature: float | None = None, purpose: str = "") -> dict:
         res = self.complete(system, user, model=model, max_tokens=max_tokens, temperature=temperature,
-                            purpose=purpose)
+                            purpose=purpose, json_mode=True)
         return parse_json_object(res.text)
+
+    def wait_for_short_cooldown(self, should_stop, max_wait=25) -> bool:
+        """Wait only for a provider's short rate-limit cooldown within the run's existing budget."""
+        if should_stop():
+            return False
+        if self.available:
+            return True
+        health = [row.get("health") or {} for row in self.provider_snapshot().get("providers", [])]
+        delays = [row["cooldown_remaining_s"] for row in health
+                  if row.get("state") == "rate_limited" and row.get("cooldown_remaining_s", max_wait + 1) <= max_wait]
+        if not delays or self.budget_exhausted:
+            return False
+        deadline = time.monotonic() + min(delays) + 0.4
+        while time.monotonic() < deadline and not should_stop():
+            if self.available:
+                return True
+            time.sleep(min(0.4, max(0, deadline - time.monotonic())))
+        return not should_stop() and self.available
 
     def analysis_json(self, system: str, user: str, purpose: str = "analysis") -> dict:
         """Same as complete_json but on the analysis model (a stronger model when one is configured)."""

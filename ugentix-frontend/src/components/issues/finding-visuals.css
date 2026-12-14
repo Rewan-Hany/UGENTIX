@@ -17,3 +17,6 @@
 }
 .fv__zoom img { max-width: min(92vw, 900px); max-height: 88vh; border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,0.4); }
 .fv__note { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--color-text-secondary); }
+
+.fv-repair { display: grid; gap: var(--space-4); align-items: start; margin-block: var(--space-3); }
+@media (min-width: 850px) { .fv-repair { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }

@@ -115,21 +115,28 @@ def get_issue(issue_id: str, user: User = Depends(current_user), db: Session = D
 def issue_visual(issue_id: str, kind: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The two pictures a finding carries: the marked problem, and the marked place to change."""
     from fastapi.responses import Response
-    from ..services.visuals import render
+    from ..services.visuals import _shot_for, render
     if kind not in ("evidence", "fix"):
         raise not_found("That picture does not exist.")
     issue = db.scalar(select(Issue).where(Issue.issue_id == issue_id, Issue.user_id == user.user_id))
     if not issue:
         raise not_found("This issue does not exist.")
-    data = render(issue, kind)
+    try:
+        data = render(issue, kind)
+    except (OSError, MemoryError):
+        if kind == "evidence":
+            original = next((item.get("file") for item in (issue.evidence or [])
+                             if item.get("file") and not item.get("preview") and item.get("type") != "fix_preview"), None)
+            if original:
+                return issue_evidence(issue_id, original, user, db)
+        data = None
     if not data:
         raise not_found("No marked picture was stored for this finding.")
-    preview_item = next((i for i in (issue.evidence or [])
-                         if i.get("preview") or i.get("type") == "fix_preview"), None) if kind == "fix" else None
-    preview = bool(preview_item)
+    preview_item = _shot_for(issue, "fix") if kind == "fix" else None
     return Response(content=data, media_type="image/png",
                     headers={"Cache-Control": "private, max-age=3600",
-                             "X-Visual-Kind": "preview" if preview else "annotation",
+                             "X-Visual-Kind": "preview" if preview_item else "annotation",
+                             "X-Visual-Paired": "true" if preview_item else "false",
                              "X-Visual-Change": str((preview_item or {}).get("change_code") or "")})
 
 

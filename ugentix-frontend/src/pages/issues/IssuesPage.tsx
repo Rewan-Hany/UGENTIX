@@ -2,7 +2,7 @@ import { FindingVisuals } from '../../components/issues/FindingVisuals';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SeverityBadge } from '../../components/applications/StatusBadges';
-import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Select } from '../../components/ui';
+import { Button, Card, EmptyState, ErrorState, FixBlock, Input, LoadingState, Select } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { issueService } from '../../services/issues';
@@ -116,7 +116,10 @@ export function IssuesPage() {
                             {times > 1 && <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{ar ? ` · اتشافت ${count(times, true)} مرة` : ` · seen ${count(times, false)} times`}</span>}
                           </Link>
                           <OriginalWording text={i.description} ar={ar} />
-                          <FindingVisuals issueId={i.issue_id} />
+                          <div className="fv-repair">
+                  <FindingVisuals issueId={i.issue_id} />
+                  <FixBlock code={i.code} params={i.params} recommendation={i.recommendation ?? undefined} ar={ar} />
+                </div>
                         </th>
                         <td>{typeWord(i.issue_type, ar)}</td>
                         <td><SeverityBadge severity={i.severity} label={severityWord(i.severity, ar)} /></td>

@@ -9,6 +9,7 @@ pydantic>=2.7,<3
 PyJWT>=2.8
 psycopg2-binary>=2.9   # only needed when DATABASE_URL points to PostgreSQL
 networkx>=3.3          # product behaviour graph reasoning (pure Python, wheel on every platform)
+Pillow>=11.3,<13  # renders issue screenshots and previews
 beautifulsoup4>=4.12   # better parsing of messy market pages; the market layer falls back to the stdlib parser
 playwright>=1.45       # the browser engine: a test drives a real browser or it does not run. After installing,
                        # run `playwright install chromium` once to download the browser binary itself.

@@ -8,71 +8,104 @@ app_port: 7860
 pinned: false
 ---
 
-<!-- The block above is the Hugging Face Space header: a Docker Space reads it to know the SDK and the port.
-     It is inert everywhere else. -->
+<div align="center">
 
-# UGENTIX: backend + AI Engine + frontend (integrated)
+<img src="ugentix-backend/frontend_dist/apple-touch-icon.png" width="88" alt="UGENTIX logo">
 
-```
-ugentix-backend/   FastAPI backend + ai_engine/ (the AI Engine: 4 agents, Playwright, journey tracker, issue detector,
-                   performance monitor, report generator)
-ugentix-frontend/  React/Vite frontend, already switched to the real backend (.env) and with the real-backend service files
-e2e/ui_e2e.py      browser-driven check of the whole flow
-```
-For production there is a one-host Docker setup (backend + frontend + PostgreSQL) in `docker-compose.yml`;
-see `DEPLOY.md`. Safeguards: `ugentix-backend/ai_engine/README.md`.
+# UGENTIX
 
-## The agents are LLM-driven
+**Website testing and market research in one report**
 
-Each agent asks a model what to do next, every step: the model sees the page (URL, title, headings, visible text and a
-numbered list of links, buttons and fields) and answers one action (click / type sample text / scroll / back / Tab /
-finish). The issue analysis, the agents' feedback and the report's executive summary and "fix first" list are written by
-the model too. Each agent also accepts a **custom persona** in the wizard.
+[Quick start](#quick-start) · [Report guide](#reading-a-report) · [Architecture](#architecture) · [Arabic setup](README-WINDOWS-AR.md)
 
-Default model: **Gemini 2.5 Flash**. Put the key in `ugentix-backend/.env` (never in chat or in the frontend):
+</div>
 
-```
-GEMINI_API_KEY=your-key-here        # from https://aistudio.google.com/apikey
-LLM_MODEL=gemini-2.5-flash          # optional, this is the default
-LLM_ANALYSIS_MODEL=                 # optional: separate model for the report (default: same Flash model)
-```
+UGENTIX follows visitors through a website, records where they struggle and connects each finding to a proposed repair. A separate research step looks for customer accounts and comparable products. The report brings both kinds of evidence together so a team can decide what to fix first and what to test next.
 
-Without a key the same engine runs its rule-based agents, so everything still works and the tests need no key. The
-report shows which mode ran, and the wizard's simulation-settings step shows the mode the backend will use.
-Provider, model, timeout, call budget and the analysis model are environment variables; see
-`ugentix-backend/ai_engine/README.md`.
+> **بالعربي** — دخّلي رابط موقعك وراجعي رحلة كل زائر، وصور المشاكل، ومصادر بحث السوق. اختاري خطة تناسب الوقت المتاح، وبعد تنفيذ الإصلاحات اعملي فحص جديد للمقارنة.
 
-## Run (Windows PowerShell notes in brackets)
+## Quick start
+
+**Windows** · Download the [latest ZIP](https://github.com/merhanmedhat2006-max/ugentix-v2/archive/refs/heads/main.zip), extract it and open `start-ugentix.bat`. The launcher prepares Python 3.12, the dependencies and Chromium. It creates `ugentix-backend/.env` from the example when missing. Configure it as described below, then start the launcher again. Use the local address printed in the window.
+
+**macOS or Linux** · From the project root, with Python 3.12 installed, run
+
 ```bash
-# 1. backend
 cd ugentix-backend
-python -m venv .venv && source .venv/bin/activate        # [.venv\Scripts\Activate.ps1]
-pip install -r requirements.txt
-playwright install chromium                              # one time
-cp .env.example .env                                     # [copy .env.example .env]
-#   then edit .env: GEMINI_API_KEY=... to run the agents on Gemini 2.5 Flash (optional; without it they run on rules)
-python -m uvicorn app.main:app --port 8000
-
-# 2. frontend (second terminal)
-cd ugentix-frontend
-npm install
-npm run dev                                              # http://localhost:5173
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m playwright install chromium
+cp -n .env.example .env
 ```
-Open http://localhost:5173, sign up, add an application, choose **New Test**, pick agents, add goals, submit, then watch **Simulation -> Live**
-and open the **Report**.
 
-Try it without any website of your own: in a third terminal run `python tests/sample_site.py` inside `ugentix-backend`, set
-`ALLOW_PRIVATE_TARGETS=true` in `.env` (restart the backend) and add `http://127.0.0.1:8765` as the application URL.
-Private/localhost targets are blocked otherwise.
+### Provider setup
 
-Tests: `cd ugentix-backend && python -m pytest -q` (58 tests; the LLM tests use a mock provider, no key and no network). Frontend: `npm run build` (type-check + build).
-Frontend `.env` (already set): `VITE_AUTH_MODE=real`, `VITE_DATA_MODE=real`, ``. Set both modes to `mock` to get the old demo UI.
+Edit `ugentix-backend/.env` locally. Keep keys on the server. Use a separate random `SECRET_KEY` for each deployment.
 
-## Deploy
+| Setting | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Primary visitor and report model |
+| `GROQ_API_KEY` + `GROQ_MODEL` | Backup model. Choose an ID available to your account, such as `openai/gpt-oss-20b` |
+| `TAVILY_API_KEY` | Independent web search for market research |
+| `UGENTIX_SEARCH_PROVIDERS=tavily,gemini` | Preferred search order |
+| `LLM_MODE=require` + `UGENTIX_LLM_FAILOVER=1` | Require model decisions and allow provider switching |
 
-`docker-compose.yml` + `DEPLOY.md` run the whole stack (frontend, backend, PostgreSQL) on one host with health
-checks, SSRF protection and capacity limits. `cp deploy.env.example .env`, fill in secrets, `docker compose up -d --build`.
+On macOS or Linux, start the bundled UI and API from `ugentix-backend` with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. Open [localhost](http://127.0.0.1:8000) and create an account.
+
+### First analysis
+
+1. Choose **New Test** and enter a public URL you have permission to test.
+2. Set optional page and time limits. Follow the explorer, goal-oriented, frustrated and accessibility visitors in the progress view.
+3. Open the report. Check visitor coverage and source links before using its recommendations.
+4. After making changes to the website, run a **retest** to compare findings.
+
+## Reading a report
+
+| Section | What to check |
+| --- | --- |
+| Visitors | Actual steps, provider switches and where a journey stopped |
+| Issues and evidence | Affected page, observed behavior, impact, reproduction steps and captured images |
+| Market and competitors | Open the cited pages and distinguish the product's own claims from independent sources |
+| Ideal customer profile (ICP) | Look for buyer evidence and a proposed way to validate the hypothesis |
+| Marketing | Review the supporting passage, proposed channel, experiment and measurement |
+| Action plan | Follow the finding back to its evidence, repair instructions and verification step |
+| Optimization | Compare selected and postponed repairs across effort budgets. Hours and impact are estimates |
+
+A fix preview shows a proposed change in a browser session. UGENTIX does not modify the live site. Some issues have only technical evidence. A missing screenshot, blocked page or exhausted provider can leave part of a report unavailable. An unfinished journey does not establish that the remaining steps work.
+
+## Architecture
+
+| Diagram | Question it answers |
+| --- | --- |
+| [01 · Context](docs/architecture.md#1-context-diagram) | Which systems exchange data with UGENTIX? |
+| [02 · Data flow](docs/architecture.md#2-data-flow-diagram) | How do observations and sources become a report? |
+| [03 · Use cases](docs/architecture.md#3-use-case-diagram) | What can a signed-in user do? |
+| [04 · Classes](docs/architecture.md#4-class-diagram) | Which records belong to a user and a run? |
+| [05 · Sequence](docs/architecture.md#5-sequence-diagram) | When do browsing, failover and research happen? |
+| [06 · Collaboration](docs/architecture.md#6-collaboration-diagram) | Which component is responsible for each message? |
+
+## Development
+
+| Area | Entry point |
+| --- | --- |
+| React + TypeScript | [Analysis dashboard](ugentix-frontend/src/pages/analysis/AnalysisPage.tsx) |
+| FastAPI + SQLAlchemy | [Routes](ugentix-backend/app/routers) · [Models](ugentix-backend/app/models.py) |
+| Playwright | [Browser engine](ugentix-backend/ai_engine/engine.py) · [Agents](ugentix-backend/ai_engine/agents) |
+| Evidence and planning | [Market collection](ugentix-backend/ai_engine/market) · [Intelligence](ugentix-backend/ai_engine/intelligence) |
+
+Run `npm ci` and `npm run build` from `ugentix-frontend` to build the client. The Windows launcher serves the prebuilt version under `ugentix-backend/frontend_dist`. Keep that bundle in sync when releasing UI changes.
+
+For focused backend checks, install `pytest` in the virtual environment and run this from the repository root with the backend on the Python path.
+
+```bash
+python -m pytest ugentix-backend/tests/test_auto_report.py ugentix-backend/tests/test_intelligence_plan.py ugentix-backend/tests/test_failover.py --import-mode=prepend
+```
+
+**Deployment** · [Docker Compose](DEPLOY.md) · [Hugging Face Spaces](DEPLOY-HF.md) · [API configuration](ugentix-backend/.env.example)
+
+Use a private database and evidence directory. Provider requests can include page content, URLs and observations. Avoid submitting confidential pages. Keep `.env`, logs, browser state, reports and screenshots out of version control.
 
 ## Team
 
-Rewan, Merhan, Rowan, Hanaa.
+Rewan · Merhan · Rowan · Hanaa

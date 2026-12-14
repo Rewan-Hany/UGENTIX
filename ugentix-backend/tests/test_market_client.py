@@ -270,40 +270,48 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class StoreSynthesisPromptTests(unittest.TestCase):
-    def test_store_synthesis_prompt_contains_audit_and_numbered_sources(self):
-        from app.routers.market import store_analysis
-        from unittest.mock import Mock, patch
+class StoreEvidenceTests(unittest.TestCase):
+    def test_store_keeps_cited_evidence_when_discovery_is_partial(self):
         from types import SimpleNamespace
-        from ai_engine.llm.client import LLMConfig
-        fake_report = SimpleNamespace(status="ok", notes=[], rendered_sources=[SimpleNamespace(number=1,url="https://source.example/a",tier="primary",quality_words="Primary",retrieved_at="2026-12-12",verified=1,inferred=0,quality_note="",line=lambda: "1. https://source.example/a")], generated_at="now", store=None, brief=SimpleNamespace(product="Shop",category=""), sources=[], competitors=[], evidence=[])
-        fake_report.store = __import__("ai_engine.semantic.evidence", fromlist=["EvidenceStore"]).EvidenceStore()
-        class FakeMarket:
-            def research(self, brief):
-                from ai_engine.market.client import MarketReport
-                from ai_engine.market.client import MarketCapabilities, CapabilityEntry
-                caps = MarketCapabilities(entries=[CapabilityEntry("search:stub", "backend", "available", "stub")])
-                from ai_engine.semantic.evidence import EvidenceItem, EvidenceStore
-                item = EvidenceItem(id="e1", claim="Checkout friction in shops", source_url="https://source.example/a", retrieved_at="2026-12-12", confidence=0.8, status="verified")
-                fake = MarketReport(brief=brief,status="ok",store=EvidenceStore([item]),capabilities=caps)
-                fake.rendered_sources = [SimpleNamespace(number=1,url="https://source.example/a",tier="primary",quality_words="Primary",retrieved_at="2026-12-12",verified=1,inferred=0,quality_note="",line=lambda: "1. https://source.example/a")]
-                fake.status = "ok"
-                return fake
-            def close(self): pass
-        fake_app = SimpleNamespace(application_id="a", application_name="Shop", target_url="https://shop.example")
-        fake_db = Mock()
-        fake_db.scalars.return_value = []
-        fake_user = SimpleNamespace(user_id="u")
-        captured = {}
-        class FakeLLM:
-            ready=True
-            def __init__(self, config): pass
-            def complete_json(self, system, prompt, **kwargs):
-                captured["prompt"] = prompt
-                return {"analysis":"Observed checkout issue [1]."}
-        from contextlib import nullcontext
-        with patch.dict(os.environ, {"GEMINI_API_KEY":"stub-test-key"}), patch("app.routers.market.get_app", return_value=fake_app), patch("app.routers.market.user_sims", return_value=[]), patch("ai_engine.market.client.MarketIntelligence", return_value=FakeMarket()), patch("app.routers.market.LLMClient", FakeLLM):
-            result=store_analysis("a", user=fake_user, db=fake_db)
-        self.assertIn("audit_findings", captured["prompt"])
-        self.assertIn("numbered_sources", captured["prompt"])
-        self.assertEqual(result["market"]["synthesis"], "Observed checkout issue [1].")
+        from unittest.mock import Mock, patch
+
+        from ai_engine.market.client import MarketReport
+        from ai_engine.market.types import SearchResponse
+        from ai_engine.semantic.evidence import EvidenceItem, EvidenceStore
+        from app.routers.market import store_analysis
+
+        url = "https://shop.example/pricing"
+        item = EvidenceItem(claim="Plans are billed monthly.", quote="Plans are billed monthly.",
+                            source_url=url, retrieved_at="2026-12-12", status="verified")
+        app = SimpleNamespace(application_id="a", application_name="Shop", target_url="https://shop.example")
+        client = Mock()
+        client.research.side_effect = lambda brief: MarketReport(
+            brief=brief, status="partial", store=EvidenceStore([item]),
+            search=[SearchResponse(brief.queries[0], provider="tavily")],
+            notes=["A second source could not be read."],
+        )
+        with patch("app.routers.market.get_app", return_value=app), \
+             patch("app.routers.market.user_sims", return_value=[]), \
+             patch("app.routers.market.MarketIntelligence", return_value=client):
+            result = store_analysis("a", query="Shop pricing in Egypt", user=Mock(), db=Mock())
+
+        market = result["market"]
+        self.assertEqual(market["status"], "partial")
+        self.assertEqual(market["queries"], ["Shop pricing in Egypt"])
+        self.assertEqual(market["providers"], ["tavily"])
+        self.assertEqual(market["sources"][0]["url"], url)
+        self.assertIn("Plans are billed monthly.", market["markdown"])
+        self.assertEqual(client.research.call_args.args[0].source_urls, [app.target_url])
+        client.close.assert_called_once()
+
+    def test_direct_urls_still_produce_evidence_when_discovery_is_unavailable(self):
+        with LocalServer(routes_for([])) as server:
+            client = MarketIntelligence(env=env_for())
+            try:
+                report = client.research(MarketBrief(queries=["checkout"],
+                                                     source_urls=[server.url("/pricing")]))
+            finally:
+                client.close()
+        self.assertEqual(report.status, "partial")
+        self.assertTrue(report.evidence)
+        self.assertEqual(report.search, [])

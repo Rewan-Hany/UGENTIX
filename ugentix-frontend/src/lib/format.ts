@@ -24,13 +24,3 @@ export function formatTime(iso: string | null | undefined): string {
   const locale = document.documentElement.lang === 'ar' ? 'ar-EG' : 'en-US';
   return new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'UTC' });
 }
-
-/** A count in Arabic words: the Arabic screens carry no digits, so a number a reader sees is spelled out. */
-const AR_COUNT = ['ولا مرة', 'مرة واحدة', 'مرتين', 'تلات مرات', 'أربع مرات', 'خمس مرات', 'ست مرات',
-  'سبع مرات', 'تمن مرات', 'تسع مرات', 'عشر مرات'];
-
-export function arCount(n: number | null | undefined): string {
-  const v = Math.max(0, Math.floor(Number(n) || 0));
-  if (v <= 10) return AR_COUNT[v];
-  return 'أكثر من عشر مرات';
-}

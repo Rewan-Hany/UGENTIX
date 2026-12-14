@@ -362,7 +362,8 @@ class GeminiGroundingProvider(SearchProvider):
                          retries=retries, client=client, sleep=sleep, env=env)
         env = os.environ if env is None else env
         from ..llm.client import DEFAULT_MODELS
-        self.model = (model or (env.get("GEMINI_MODEL") or "").strip()
+        self.model = (model or (env.get("UGENTIX_MARKET_GEMINI_MODEL") or "").strip()
+                      or (env.get("GEMINI_MODEL") or "").strip()
                       or (env.get("LLM_MODEL") if (env.get("LLM_PROVIDER") or "").lower() == "gemini" else "")
                       or DEFAULT_MODELS["gemini"])
 

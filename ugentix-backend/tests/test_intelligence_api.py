@@ -39,7 +39,7 @@ class IntelligenceApiTests(unittest.TestCase):
         self.assertEqual(r.status_code, 201, r.text)
         return r.json()["access_token"]
 
-    def finished_report(self, email, name):
+    def finished_report(self, email, name, *, market_research=True):
         token = self.signup(email)
         app_row = self.c.post("/api/applications", headers=auth(token),
                               json={"application_name": name, "target_url": f"https://{name.lower()}.example.com"}).json()
@@ -51,7 +51,7 @@ class IntelligenceApiTests(unittest.TestCase):
                 "application_id": app_row["application_id"],
                 "test_configuration": {"target_url": app_row["target_url"], "selected_agents": agents,
                                        "testing_goals": ["Find the contact page"], "simulation_settings": {},
-                                       "market_research": False}})
+                                       "market_research": market_research}})
             self.assertEqual(sub.status_code, 202, sub.text)
             sim_id = sub.json()["simulation_id"]
             end = time.time() + 15
@@ -79,9 +79,11 @@ class IntelligenceApiTests(unittest.TestCase):
         self.assertIn("regrouped", body["findings_source"])
         self.assertTrue(body["plan"]["selected"])
 
-    def test_market_is_only_run_when_asked(self):
-        token, _, sim_id = self.finished_report("intel3@example.com", "Intel3")
-        body = self.c.get(f"/api/reports/report_{sim_id}/intelligence", headers=auth(token)).json()
+    def test_report_read_does_not_start_market_search_for_an_audit_only_run(self):
+        token, _, sim_id = self.finished_report("intel3@example.com", "Intel3", market_research=False)
+        with mock.patch("app.routers.intelligence._market") as search:
+            body = self.c.get(f"/api/reports/report_{sim_id}/intelligence", headers=auth(token)).json()
+        search.assert_not_called()
         self.assertEqual(body["market_request"]["status"], "not_requested")
         self.assertEqual(body["market"]["status"], "no_evidence")
 

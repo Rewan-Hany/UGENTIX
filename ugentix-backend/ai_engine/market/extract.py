@@ -247,7 +247,8 @@ class ClaimExtractor:
         words = text.split()
         if len(words) < 4:
             return True
-        if not any(word.islower() for word in words):
+        has_caseless_letters = any(ch.isalpha() and ch.lower() == ch.upper() for ch in text)
+        if not has_caseless_letters and not any(word.islower() for word in words):
             return True
         if NAV_CAP_SEQ.search(text):
             return True
@@ -271,7 +272,7 @@ class ClaimExtractor:
             return False
         if self._looks_like_nav(text):
             return False
-        if not text.rstrip().endswith((".", "!", "?")):
+        if not text.rstrip().endswith((".", "!", "?", "؟", "۔")):
             # prose ends with punctuation; menu blobs and headings do not, so they are not claims
             return False
         letters = sum(ch.isalpha() for ch in text)
@@ -306,7 +307,7 @@ class ClaimExtractor:
                 continue
             if text.lower() in title_keys:
                 continue
-            key = re.sub(r"[^a-z0-9 ]", "", text.lower())[:120]
+            key = re.sub(r"[^\w ]", "", text.casefold())[:120]
             if key in seen:
                 continue
             seen.add(key)

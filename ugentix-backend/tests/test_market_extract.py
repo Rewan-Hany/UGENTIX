@@ -54,6 +54,14 @@ class ProvenanceTests(unittest.TestCase):
             self.assertIn(item.quote, page.text)
             self.assertTrue(item.limitations)  # says the vendor is the source
 
+    def test_arabic_quotes_survive_sentence_splitting_and_deduplication(self):
+        first = "تغطي خدمة التوصيل معظم المحافظات الكبرى في مصر."
+        second = "يمكن للعملاء تتبع حالة الطلب من صفحة الحساب."
+        url = "https://store.example.com/"
+        page = parse_html(f"<main><p>{first} {second} {first}</p></main>", url)
+        fetch = FetchResult(url=url, final_url=url, text=page.text, fetched_at=RETRIEVED)
+        self.assertEqual([item.quote for item in ClaimExtractor().from_page(fetch, page)], [first, second])
+
     def test_inferred_item_without_limitations_is_refused_by_the_layer(self):
         with self.assertRaises(EvidenceError):
             make_item(claim="Zephyr costs $29", source_url="https://zephyr.example.com/pricing",

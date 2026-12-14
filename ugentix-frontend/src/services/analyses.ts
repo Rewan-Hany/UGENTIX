@@ -9,7 +9,10 @@ export interface AnalysisItem {
 }
 export interface ArabicSection { key: string; title: string; intro: string; points: string[] }
 export interface Shot { issue_id: string; file: string; page_url?: string; label?: string; highlighted?: boolean; box?: { x: number; y: number; w: number; h: number } | null; viewport?: { width: number; height: number }; browser?: string; captured_at?: string }
+interface FindingExplanation { title: string; expected: string; actual: string; impact: string; fix: string; verify: string }
 export interface Dossier {
+  code?: string; params?: Record<string, unknown>;
+  context?: { kind: string; sample: string; ar: FindingExplanation; en: FindingExplanation };
   finding_id: string; issue_ids: string[]; title: string; explanation: string; category: string; severity: string; confidence: number; confidence_basis: string;
   page_url: string; affected_pages: string[]; timestamp: string; environment: { browser: string; viewport: string; mode: string };
   steps_to_reproduce: string[]; expected: string; actual: string; technical_evidence: { kind: string; value: unknown }[]; screenshots: Shot[]; screenshot_note: string | null;
@@ -31,6 +34,10 @@ export const analysisService = {
   get: (id: string) => api<AnalysisDetail>(`/analyses/${id}`),
   /** The same run written again in Arabic: short warm sentences, written once and kept on the server. */
   arabic: (id: string) => api<{ sections: ArabicSection[]; source: string }>(`/analyses/${id}/arabic`),
+  research: (id: string, query: string, source_urls: string[]) =>
+    api<AnalysisDetail>(`/analyses/${id}/research`, { method: 'POST', body: { query, source_urls } }),
+  actionPlan: (id: string) =>
+    api<{ status: string; items: unknown[] }>(`/analyses/${id}/action-plan`, { method: 'POST' }),
   progress: (id: string) => api<Progress>(`/analyses/${id}/progress`),
   retest: (id: string, implemented_issue_ids: string[], refresh_market = false) =>
     api<{ simulation_id: string }>(`/analyses/${id}/retest`, { method: 'POST', body: { implemented_issue_ids, refresh_market } }),

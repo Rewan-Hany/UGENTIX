@@ -28,12 +28,14 @@ function Fail($step, $en, $ar) {
 }
 
 # One way to run python, pip, playwright or node: stdout and stderr both land in the log, the console shows
-# stdout, and the exit code is the only verdict. A missing command counts as a failure, not a crash.
+# both streams, and the exit code is the only verdict. A missing command counts as a failure, not a crash.
 function Invoke-Native {
   param([string]$Exe, [string[]]$Arguments, [string]$LogPath)
   if (-not $LogPath) { $LogPath = $script:log }
   if (-not (Get-Command $Exe -ErrorAction SilentlyContinue)) { return 9009 }
-  & $Exe @Arguments 2>> $LogPath | Tee-Object -FilePath $LogPath -Append | Out-Host
+  # A single writer handles both streams. Native stderr arrives as ErrorRecord on Windows PowerShell.
+  & $Exe @Arguments 2>&1 | ForEach-Object { $_.ToString() } |
+    Tee-Object -FilePath $LogPath -Append | Out-Host
   return $LASTEXITCODE
 }
 
@@ -107,18 +109,20 @@ Say 'OK' 'تم'
 Write-Host ""
 Say "[3/6] Dependencies (this takes a few minutes the first time)" "[3/6] الباكدجات (أول مرة بتاخد دقايق)"
 $deps = Join-Path $venv '.deps-ok'
-if (-not (Test-Path $deps)) {
+$requirements = Join-Path $app 'requirements.txt'
+$requirementsHash = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).Hash
+if ((Get-Content -LiteralPath $deps -Raw -ErrorAction SilentlyContinue) -ne $requirementsHash) {
   # Upgrading pip is a convenience, not a requirement: if it fails, say so and carry on to the real install.
   $upgrade = Invoke-Native $py @('-m','pip','install','--no-input','--disable-pip-version-check','--upgrade','pip') $log
   if ($upgrade -ne 0) {
     Say 'pip could not upgrade itself; carrying on with the installed pip.' 'مش قادر أحدّث pip نفسه، وهكمّل بالنسخة الموجودة.'
   }
-  $install = Invoke-Native $py @('-m','pip','install','--no-input','--disable-pip-version-check','-r',(Join-Path $app 'requirements.txt')) $log
+  $install = Invoke-Native $py @('-m','pip','install','--no-input','--disable-pip-version-check','-r',$requirements) $log
   if ($install -ne 0) {
     Show-LogTail $log 25
     Fail 'pip' "Installing the packages failed (pip exit code $install). The reason is in launcher-log.txt, next to this file." "تسطيب الباكدجات فشل (كود pip هو $install). السبب مكتوب في launcher-log.txt جنب الملف ده."
   }
-  New-Item -ItemType File -Path $deps -Force | Out-Null
+  Set-Content -LiteralPath $deps -Value $requirementsHash -NoNewline -ErrorAction Stop
 }
 Say 'OK' 'تم'
 
@@ -188,6 +192,10 @@ for ($p = 8000; $p -lt 8020; $p++) {
 }
 if (-not $listener -and $port -eq 8000) { $port = 8000 }
 
+$env:LLM_MODE = 'require'
+$env:UGENTIX_LLM_FAILOVER = '1'
+$env:LLM_PROVIDER = 'gemini'
+$env:UGENTIX_LLM_FALLBACK = 'groq'
 $serverLog = Join-Path $root 'server-log.txt'
 $uvArgs = @('-m','uvicorn','app.main:app','--host','127.0.0.1','--port',"$port")
 $proc = Start-Process -FilePath $py -ArgumentList $uvArgs -WorkingDirectory $app -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverLog -RedirectStandardError "$serverLog.err"

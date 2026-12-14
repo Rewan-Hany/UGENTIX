@@ -19,16 +19,27 @@ export function IntelligencePanel({ reportId, applicationName, ar }: { reportId:
   const [question, setQuestion] = useState(`${applicationName} customers needs pricing reviews`);
   const [marketError, setMarketError] = useState<unknown>(null);
 
-  const load = useCallback((market = false) => {
-    if (market) setMarketBusy(true);
-    intelligenceService
-      .get(reportId, market ? { market: true, query: question } : {})
-      .then((data) => setBundle(data))
-      .catch((err) => (market ? setMarketError(err) : setError(err)))
-      .finally(() => setMarketBusy(false));
+  const search = useCallback(async () => {
+    setMarketBusy(true);
+    setMarketError(null);
+    try {
+      setBundle(await intelligenceService.get(reportId, { market: true, query: question.trim() }));
+    } catch (err) {
+      setMarketError(err);
+    } finally {
+      setMarketBusy(false);
+    }
   }, [reportId, question]);
 
-  useEffect(() => { load(false); }, [load]);
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    setBundle(null);
+    intelligenceService.get(reportId)
+      .then((data) => { if (active) setBundle(data); })
+      .catch((err) => { if (active) setError(err); });
+    return () => { active = false; };
+  }, [reportId]);
 
   if (error != null) {
     return <Card title={ar ? 'قراءة الموقع' : 'Reading the site'}><p style={{ margin: 0 }}>{errorText(error)}</p></Card>;
@@ -134,6 +145,19 @@ export function IntelligencePanel({ reportId, applicationName, ar }: { reportId:
       <Card title={ar
         ? (segments.length > 0 ? 'لمن هذا الموقع' : 'من يتحدث عنه السوق')
         : (segments.length > 0 ? 'Who it is for' : 'Who the market talks about')}>
+            <div style={{ marginTop: 12, display: 'grid', gap: 'var(--space-3)' }}>
+              <Input label={ar ? 'سؤالك عن السوق' : 'Your market question'} value={question}
+                     onChange={(e) => setQuestion(e.target.value)} maxLength={300} />
+              <Button onClick={search} disabled={marketBusy || question.trim().length < 2}>
+                {marketBusy ? (ar ? 'جارٍ البحث…' : 'Searching…') : (ar ? 'ابحث في السوق' : 'Search the market')}
+              </Button>
+            </div>
+            {marketError != null && <p className="settings-note" style={{ marginTop: 8 }}>{errorText(marketError)}</p>}
+            {bundle.market_request && bundle.market_request.status !== 'not_requested' && (
+              <p className="settings-note" style={{ marginTop: 8 }}>
+                {bundle.market_request.reason || bundle.market_request.notes?.[0] || bundle.market_request.status}
+              </p>
+            )}
         {!hasMarket ? (
           <>
             <EmptyState
@@ -142,24 +166,11 @@ export function IntelligencePanel({ reportId, applicationName, ar }: { reportId:
                 ? 'القراءة أدناه تحتاج نتائج بحث حقيقية. اضغط للبحث عن كلام العملاء والمنافسين، ثم تُبنى المجموعات والفرضيات من المصادر نفسها.'
                 : 'The read below needs real search results. Run the search and the segments and hypotheses are built from the sources it returns, each with its link and date.'}
             />
-            <div style={{ marginTop: 12, display: 'grid', gap: 'var(--space-3)' }}>
-              <Input label={ar ? 'سؤالك عن السوق' : 'Your market question'} value={question}
-                     onChange={(e) => setQuestion(e.target.value)} maxLength={300} />
-              <Button onClick={() => load(true)} disabled={marketBusy}>
-                {marketBusy ? (ar ? 'جارٍ البحث…' : 'Searching…') : (ar ? 'ابحث في السوق' : 'Search the market')}
-              </Button>
-            </div>
-            {marketError != null && <p className="settings-note" style={{ marginTop: 8 }}>{errorText(marketError)}</p>}
-            {bundle.market_request && bundle.market_request.status !== 'not_requested' && (
-              <p className="settings-note" style={{ marginTop: 8 }}>
-                {bundle.market_request.reason || bundle.market_request.status}
-              </p>
-            )}
           </>
         ) : (
           <>
             <dl className="sim-facts">
-              <div className="sim-fact"><dt>{ar ? 'مصادر قُرئت' : 'Sources read'}</dt><dd>{market.evidence?.length ?? 0}</dd></div>
+              <div className="sim-fact"><dt>{ar ? 'مصادر قُرئت' : 'Sources read'}</dt><dd>{bundle.market_request?.sources_read ?? new Set(market.evidence?.map((row) => row.url)).size}</dd></div>
               <div className="sim-fact"><dt>{ar ? 'مجموعات في الأدلة' : 'Groups found in the evidence'}</dt><dd>{segments.length}</dd></div>
               <div className="sim-fact"><dt>{ar ? 'طريقة التمثيل' : 'Embedding backend'}</dt><dd>{backendLabel(market.method?.backend)}</dd></div>
               <div className="sim-fact"><dt>{ar ? 'التجميع' : 'Clustering'}</dt><dd>{clusteringLabel(market.method?.clustering)}</dd></div>
@@ -283,7 +294,7 @@ export function IntelligencePanel({ reportId, applicationName, ar }: { reportId:
                   {(market.evidence ?? []).slice(0, 8).map((row) => (
                     <li key={row.id} style={{ overflowWrap: 'anywhere' }}>
                       <span translate="no"><a className="link" href={row.url} target="_blank" rel="noreferrer">{row.title || row.url}</a></span>{' '}
-                      <Badge tone={row.verified ? 'success' : 'neutral'}>{row.verified ? (ar ? 'متحقق' : 'verified') : (ar ? 'غير متحقق' : 'unverified')}</Badge>
+                      <Badge tone={row.verified ? 'success' : 'neutral'}>{row.verified ? (ar ? 'اقتباس من المصدر' : 'Quoted from source') : (ar ? 'استنتاج من المصدر' : 'Inferred from source')}</Badge>
                     </li>
                   ))}
                 </ul>

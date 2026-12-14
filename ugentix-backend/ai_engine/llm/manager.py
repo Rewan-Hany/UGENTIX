@@ -448,12 +448,16 @@ class ProviderManager:
                 attempts += 1
                 try:
                     response = provider.complete(request)
+                    if request.json_mode or request.json_schema:
+                        payload = parse_json_object(response.text)
+                        if request.json_schema:
+                            check_schema(provider.name, payload, request.json_schema)
                 except ProviderError as error:
                     last = error
                     self._mark_failure(provider, error)
                     can_retry = (is_retryable(error) and retries < self.settings.max_retries_per_provider
                                  and self._usable(provider)
-                                 and attempts < self.settings.max_attempts_per_call)
+                                 and attempts + min(1, len(order) - index - 1) < self.settings.max_attempts_per_call)
                     if can_retry and self._wait(self._delay_for(error, retries), provider, error):
                         retries += 1
                         continue
@@ -483,14 +487,7 @@ class ProviderManager:
         request = ModelRequest(**{**request.__dict__, "json_mode": True,
                                   "json_schema": schema or request.json_schema})
         response = self._run(request, "complete_json")
-        payload = parse_json_object(response.text)
-        if schema:
-            try:
-                check_schema(response.provider, payload, schema)
-            except ProviderError as error:
-                self._mark_failure(self.by_name.get(response.provider, self.providers[0]), error)
-                raise
-        return payload, response
+        return parse_json_object(response.text), response
 
     def vision(self, request: ModelRequest) -> ModelResponse:
         if not request.images:

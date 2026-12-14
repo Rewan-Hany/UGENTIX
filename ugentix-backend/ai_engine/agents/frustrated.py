@@ -21,7 +21,7 @@ class FrustratedAgent(BaseAgent):
         self.page_signals(obs)
         self.llm_review_page(obs)
         history: list[dict] = []
-        for step in range(1, 13):
+        for step in range(1, int(self.setting("decision_budget", 12)) + 1):
             if self.stopped():
                 return
             obs = self.b.observe()

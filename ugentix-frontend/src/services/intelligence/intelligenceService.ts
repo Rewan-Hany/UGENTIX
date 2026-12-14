@@ -124,7 +124,7 @@ export interface IntelligenceBundle {
     market_effect?: { changed_selection: boolean; changed_order: boolean; reason: string };
   };
   provenance: { verified: string[]; inferred: string[]; missing: string[] };
-  market_request?: { status: string; sources_read?: number; reason?: string };
+  market_request?: { status: string; sources_read?: number; reason?: string; notes?: string[] };
 }
 
 export const intelligenceService = {

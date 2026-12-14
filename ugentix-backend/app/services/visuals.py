@@ -34,18 +34,21 @@ EVIDENCE_ROOT = Path(os.environ.get("UGENTIX_EVIDENCE_DIR") or ".ugentix-evidenc
 
 
 def _shot_for(issue, kind: str) -> dict[str, Any] | None:
-    """The preview frame for the fix picture when the run captured one; otherwise the marked evidence."""
-    items = [i for i in (issue.evidence or []) if i.get("file")]
+    items = [item for item in (issue.evidence or []) if item.get("file")]
+    originals = [item for item in items if item.get("type") != "fix_preview" and not item.get("preview")]
     if kind == "fix":
-        for item in items:
-            if item.get("type") == "fix_preview" or item.get("preview"):
-                return item
-    # A frame with no marked area cannot be cropped around the element, so a boxed one wins even if it is older.
-    for pool in ([i for i in items if i.get("box")], items):
-        for item in pool:
-            if item.get("type") != "fix_preview":
-                return item
-    return items[0] if items else None
+        return next((item for item in items if is_paired_preview(item, originals)), None)
+    preview = next((item for item in items if is_paired_preview(item, originals)), None)
+    if preview:
+        return next(item for item in originals if item["file"] == preview["preview_of"])
+    return next((item for item in originals if item.get("box")), originals[0] if originals else None)
+
+
+def is_paired_preview(item, originals) -> bool:
+    return bool(item.get("type") == "fix_preview" and item.get("file") != item.get("preview_of")
+                and item.get("change_code") in {"visible_label", "aria_label", "image_alt"}
+                and any(original.get("file") == item.get("preview_of") and original.get("page_url") == item.get("page_url")
+                        for original in originals))
 
 
 def _region(box: dict | None, viewport: dict | None, img: Image.Image) -> tuple[int, int, int, int] | None:
@@ -118,12 +121,16 @@ def render(issue, kind: str = "evidence") -> bytes | None:
     if not shot:
         return None
     path = EVIDENCE_ROOT / str(shot["file"])
-    if not path.is_file():
+    if path.resolve().parent != EVIDENCE_ROOT or not path.is_file():
         return None
+    if kind == "fix":
+        original = EVIDENCE_ROOT / shot["preview_of"]
+        if original.resolve().parent != EVIDENCE_ROOT or not original.is_file():
+            return None
+        if path.read_bytes() == original.read_bytes():
+            return None
     if not shot.get("box"):
-        # A picture with no marked area is a full page nobody can read at a glance. The card says so in words
-        # instead, rather than showing it bare.
-        return None
+        return path.read_bytes()
     # A preview is the same page a moment later, so both pictures are cut with one window: side by side they read
     # as one view before and after, not as two different pictures.
     window = None
@@ -131,16 +138,15 @@ def render(issue, kind: str = "evidence") -> bytes | None:
         evidence = _shot_for(issue, "evidence")
         if evidence and evidence.get("box") and evidence.get("viewport") == shot.get("viewport"):
             with Image.open(path) as raw:
-                probe = raw.convert("RGB")
-            first = _region(evidence.get("box"), evidence.get("viewport"), probe)
-            second = _region(shot.get("box"), shot.get("viewport"), probe)
+                first = _region(evidence.get("box"), evidence.get("viewport"), raw)
+                second = _region(shot.get("box"), shot.get("viewport"), raw)
             if first and second:
                 window = (min(first[0], second[0]), min(first[1], second[1]),
                           max(first[2], second[2]), max(first[3], second[3]))
     with Image.open(path) as raw:
-        img, rect = _crop(raw.convert("RGB"), shot.get("box"), shot.get("viewport"), window)
-
-    canvas = img.copy()
+        canvas, rect = _crop(raw, shot.get("box"), shot.get("viewport"), window)
+        if canvas is raw:
+            return path.read_bytes()
     draw = ImageDraw.Draw(canvas, "RGBA")
     if rect:
         x, y, w, h = rect
@@ -154,12 +160,6 @@ def render(issue, kind: str = "evidence") -> bytes | None:
             draw.rectangle([x - i, y - i, x + w + i, y + h + i], outline=ring + (255,))
         if kind == "fix" and shot.get("preview"):
             _callout(canvas, draw, rect, str(shot.get("change_code") or ""))
-        if kind == "fix" and not shot.get("preview"):
-            # A short arrow into the element: this is the spot to change.
-            ax, ay = x + w + 24, max(y - 24, 18)
-            draw.line([(ax, ay), (x + w - 6, y + 6)], fill=ring + (255,), width=4)
-            draw.polygon([(x + w - 6, y + 6), (x + w - 2, y + 22), (x + w - 22, y + 12)], fill=ring + (255,))
-
     out = io.BytesIO()
-    canvas.save(out, format="PNG", optimize=True)
+    canvas.save(out, format="PNG")
     return out.getvalue()

@@ -1,27 +1,22 @@
+import { FindingVisuals } from '../../components/issues/FindingVisuals';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState, Tabs, type BadgeTone } from '../../components/ui';
 import { getServiceErrorMessage } from '../../services/applications';
 import { analysisService, type AnalysisDetail, type Dossier, type Progress, type Shot } from '../../services/analyses';
-import { EvidenceViewer, shotUrl, useShot, Thumb } from './EvidenceViewer';
+import { EvidenceViewer, Thumb } from './EvidenceViewer';
 import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { Story, FixBlock } from '../../components/ui';
-import { ArabicSections } from '../../components/analysis/ArabicSections';
-import type { ArabicSection } from '../../services/analyses';
+import { FixBlock } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
-const Tag = ({ kind }: { kind: 'observed' | 'retrieved' | 'inference' | 'hypothesis' | 'estimated' }) => <span className="an-tag" data-kind={kind}><span className={`an-tag ${kind}`}>{kind}</span></span>;
 const Sev = ({ s }: { s: string }) => <span className={`an-sev ${s}`}>{s}</span>;
 function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return <Card padding="lg"><h2 style={{ marginTop: 0 }}>{title}</h2>{note && <p className="an-muted">{note}</p>}{children}</Card>;
-}
-function Unavailable({ what, why }: { what: string; why?: string }) {
-  return <Alert tone="warning"><strong>{what} is not available for this analysis.</strong> {why || 'The data it needs was not collected.'} Nothing has been estimated in its place.</Alert>;
 }
 const List = ({ items }: { items?: string[] }) => (items && items.length ? <ul>{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="an-muted">None recorded.</p>);
 
@@ -77,36 +72,32 @@ function ProgressView({ p, onStop, ar = false }: { p: Progress; onStop: () => vo
 
 /* --------------------------------------------------------------------------------------------- sections */
 function Overview({ d }: { d: AnalysisDetail }) {
-  const prof = d.product_profile; const a = d.analysis || {};
-  const missing: string[] = arr(a.completeness?.missing);
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const profile = d.product_profile || {};
+  const pages = arr(profile.observed?.pages_read || profile.pages);
   return (
-    <div className="an-grid">
-      {a.completeness?.status === 'partial' && <Alert tone="warning"><strong>This analysis is partial.</strong><List items={missing} /></Alert>}
-      <Section title="What UGENTIX found out about this product">
-        {!prof || prof.status === 'failed' ? <Unavailable what="Product discovery" why={arr(prof?.failures).join('; ')} /> : (
-          <>
-            <p><strong>{prof.observed?.title || d.target_url}</strong> <Tag kind="observed" /></p>
-            {prof.observed?.description && <p>{prof.observed.description}</p>}
-            <p>Category: <strong>{prof.inferred?.category?.value}</strong> <Tag kind="inference" /> <span className="an-muted">({prof.inferred?.category?.method}, confidence {prof.inferred?.category?.confidence})</span></p>
-            <p>Business model: {prof.inferred?.business_model?.value} <Tag kind="inference" /></p>
-            {arr(prof.inferred?.intended_users).length > 0 && <p>Likely users: {arr(prof.inferred.intended_users).map((u: any) => u.value).join(', ')} <Tag kind="inference" /></p>}
-            {prof.inferred?.summary && <p>{prof.inferred.summary}</p>}
-            <h3>Main workflows seen <Tag kind="inference" /></h3>
-            <List items={arr(prof.inferred?.workflows).map((w: any) => `${w.name}`)} />
-            <h3>Pages read <Tag kind="observed" /></h3>
-            <div className="an-wrap"><table className="an-table"><tbody>{arr(prof.observed?.pages_read).map((pg: any) => <tr key={pg.url}><td>{pg.kind}</td><td>{pg.title}</td><td className="an-muted">{pg.url}</td></tr>)}</tbody></table></div>
-            {arr(prof.notes).map((n: string, i: number) => <p key={i} className="an-muted">{n}</p>)}
-            <p className="an-muted">{arr(prof.limitations).join(' ')}</p>
-          </>
-        )}
-      </Section>
-    </div>
+    <Section title={ar ? 'المنتج والصفحات اللي اتفحصت' : 'Product and inspected pages'}>
+      <h3>{profile.observed?.title || profile.name || d.application_name}</h3>
+      {(profile.observed?.description || profile.description) && <p>{profile.observed?.description || profile.description}</p>}
+      {pages.length > 0
+        ? <ul>{pages.map((row, i) => {
+          const url = typeof row === 'string' ? row : row.url;
+          return <li key={i}><a href={externalUrl(url)} target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{row.title || url}</bdi></a></li>;
+        })}</ul>
+        : <p>{ar ? 'الجولة ما سجّلتش صفحات تمت قراءتها.' : 'This run did not record any inspected pages.'}</p>}
+    </Section>
   );
 }
 
 function Health({ d }: { d: AnalysisDetail }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const h = d.analysis?.health;
-  if (!h) return <Unavailable what="Product health" />;
+  if (!h) return <Section title={ar ? 'صحة المنتج' : 'Product health'}>
+    {d.health_score != null && <p className="an-score">{d.health_score}<span className="an-muted"> / 100</span></p>}
+    <p>{ar ? 'تفاصيل حساب الدرجة مش محفوظة للجولة دي.' : 'The score breakdown was not saved for this run.'}</p>
+  </Section>;
   return (
     <div className="an-grid cols-2">
       <Section title="Product health"><div className="an-score">{h.score}<span className="an-muted"> / 100</span></div>
@@ -124,45 +115,85 @@ function Health({ d }: { d: AnalysisDetail }) {
   );
 }
 
-function IssueCard({ f, d, parentShots, onOpen, marked, toggle }: { f: Dossier; d: AnalysisDetail; parentShots?: Shot[]; onOpen: (s: Shot, before?: Shot) => void; marked: boolean; toggle: () => void }) {
+function IssueCard({ f, d, onOpen, marked, toggle }: { f: Dossier; d: AnalysisDetail; onOpen: (s: Shot, before?: Shot) => void; marked: boolean; toggle: () => void }) {
   const { language } = useLanguage();
   const ar = language === 'ar';
-  const rep = f.reproduction?.status;
+  const context = f.context?.[ar ? 'ar' : 'en'];
+  const title = context?.title || (ar ? findingLine(f.code || f.category, f.page_url, true, f.title) : f.title);
+  const observation = f.context?.kind === 'observation';
+  const severity: Record<string, string> = ar ? { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' } : {};
   return (
     <Card padding="lg">
-      <div className="an-toolbar"><Sev s={f.severity} /><strong>{f.title}</strong><Badge tone={rep === 'reproduced' ? 'success' : rep === 'not_reproduced' ? 'warning' : 'neutral'}>{rep === 'reproduced' ? 'reproduced in a fresh browser' : rep === 'not_reproduced' ? 'not reproduced on re-check' : rep === 'not_reproducible_automatically' ? 'needs manual check' : rep?.replace(/_/g, ' ')}</Badge>
-        <span className="an-muted">confidence {Math.round(f.confidence * 100)}% ({f.confidence_basis})</span></div>
-      <p>{f.explanation}</p>
-      <p className="an-muted">Page: <a href={/^https?:/.test(f.page_url) ? f.page_url : undefined} target="_blank" rel="noopener noreferrer">{f.page_url}</a> · {f.environment.browser}, {f.environment.viewport} · {f.timestamp}</p>
-      {f.screenshots.length > 0 ? <div className="an-gallery">{f.screenshots.map((s) => <Thumb key={s.file} shot={s} onOpen={() => onOpen(s, parentShots?.[0])} />)}</div> : <Alert tone="info">{f.screenshot_note || 'No screenshot is available for this finding.'}</Alert>}
-      <details className="ux-details"><summary>Full details, evidence and how to verify</summary>
-        <h4>Steps to reproduce</h4><ol>{f.steps_to_reproduce.map((s, i) => <li key={i}>{s.replace(/^\d+\.\s*/, '')}</li>)}</ol>
-        <p><strong>Expected:</strong> {f.expected}</p><p><strong>Actual:</strong> {f.actual}</p>
-        <p><strong>User impact:</strong> {f.user_impact}</p>
-        <p><strong>Possible business impact:</strong> {f.business_impact} <Tag kind="hypothesis" /> <span className="an-muted">{f.business_impact_label}</span></p>
-        <FixBlock code={(f as any).code ?? f.category} params={(f as any).params} recommendation={f.recommendation} ar={ar} />
-        <p><strong>How to verify the fix:</strong> {f.verification}</p>
-        {f.reproduction?.detail && <p className="an-muted">Re-check: {f.reproduction.detail}</p>}
-        {f.technical_evidence.map((t, i) => <pre key={i} style={{ whiteSpace: 'pre-wrap', overflowX: 'auto' }}>{typeof t.value === 'string' ? t.value : JSON.stringify(t.value, null, 2)}</pre>)}
+      <div className="an-toolbar">
+        <h3 className="an-finding-title">{title}</h3>
+        <span className={`an-sev ${f.severity}`}>{severity[f.severity] || f.severity}</span>
+        {observation && <Badge tone="neutral">{ar ? 'تحتاج تحقق' : 'To verify'}</Badge>}
+      </div>
+      {f.page_url && <p className="an-muted"><a href={externalUrl(f.page_url)} target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{f.page_url}</bdi></a></p>}
+      <div className="an-finding-facts">
+        <div><h4>{ar ? 'إيه اللي اتسجّل؟' : 'What was observed?'}</h4>
+          {f.context?.sample
+            ? <bdi className="an-technical-sample">{f.context.sample}</bdi>
+            : <p>{context?.actual || f.explanation}</p>}
+        </div>
+        {context?.expected && <div><h4>{ar ? 'المفروض يحصل إيه؟' : 'Expected behaviour'}</h4><p>{context.expected}</p></div>}
+        {context?.impact && <div><h4>{ar ? 'ليه ده مهم للزائر؟' : 'Why it matters to visitors'}</h4><p>{context.impact}</p></div>}
+      </div>
+      <div className="an-evidence-repair">
+        {f.issue_ids[0] && <FindingVisuals issueId={f.screenshots[0]?.issue_id || f.issue_ids[0]} explainMissing />}
+        <div className="an-repair">
+          {context?.fix ? <><h4>{ar ? 'إزاي تصلّحيها؟' : 'How to address it'}</h4><p>{context.fix}</p></> :
+            <FixBlock code={f.code ?? f.category} params={f.params} recommendation={f.recommendation} ar={ar} />}
+          {context?.verify && <><h4>{ar ? 'إزاي تتأكدي؟' : 'How to verify'}</h4><p>{context.verify}</p></>}
+        </div>
+      </div>
+      <details className="ux-details"><summary>{ar ? 'الخطوات المسجّلة والأدلة التقنية' : 'Recorded steps and technical evidence'}</summary>
+        <p>{f.explanation}</p>
+        {f.screenshots.length > 0 && <div className="an-gallery">{f.screenshots.map((shot) =>
+          <Thumb key={shot.file} shot={shot} onOpen={() => onOpen(shot)} />)}</div>}
+        {f.steps_to_reproduce.length > 0 && <ol>{f.steps_to_reproduce.map((s, i) => <li key={i}><bdi>{s}</bdi></li>)}</ol>}
+        {f.timestamp && <p className="an-muted">{formatDateTime(f.timestamp)} · {f.environment.browser}</p>}
+        {f.technical_evidence.map((t, i) => <pre key={i} dir="ltr" className="an-technical-sample">{typeof t.value === 'string' ? t.value : JSON.stringify(t.value, null, 2)}</pre>)}
       </details>
-      {d.status === 'completed' && <label className="an-muted"><input type="checkbox" checked={marked} onChange={toggle} /> I have implemented a fix for this</label>}
+      {d.status === 'completed' && !observation && <label className="an-muted"><input type="checkbox" checked={marked} onChange={toggle} /> {ar ? 'طبّقت إصلاح المشكلة دي' : 'I have implemented a fix for this'}</label>}
     </Card>
   );
 }
 
-function Issues({ d, marked, setMarked, onOpen }: { d: AnalysisDetail; marked: Set<string>; setMarked: (s: Set<string>) => void; onOpen: (s: Shot, b?: Shot) => void }) {
-  const [q, setQ] = useState(''); const [sev, setSev] = useState('all');
+function Issues({ d, marked, setMarked, onOpen, onVisitors }: { d: AnalysisDetail; marked: Set<string>; setMarked: (s: Set<string>) => void; onOpen: (s: Shot, b?: Shot) => void; onVisitors: () => void }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const [q, setQ] = useState('');
+  const [sev, setSev] = useState('all');
   const all: Dossier[] = arr(d.analysis?.dossiers);
-  const rows = all.filter((f) => (sev === 'all' || f.severity === sev) && `${f.title} ${f.explanation} ${f.page_url}`.toLowerCase().includes(q.toLowerCase()));
-  if (!d.analysis?.dossiers) return <Unavailable what="Issues and evidence" />;
+  const interruption = all.find((f) => f.context?.kind === 'interruption');
+  const failure = arr(d.analysis?.visitor_failures).find((entry) => entry.action_type === 'agent_error');
+  const missingDecision = /no ai provider|llm unavailable|no provider answered/i.test(failure?.message || interruption?.context?.sample || '');
+  const findings = all.filter((f) => f.context?.kind !== 'interruption');
+  const rows = findings.filter((f) => (sev === 'all' || f.severity === sev)
+    && [f.title, f.explanation, f.page_url, f.context?.[ar ? 'ar' : 'en']?.title, f.context?.sample]
+      .join(' ').toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div className="an-grid">
-      <div className="an-toolbar">
-        <input aria-label="Search issues" placeholder="Search issues…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Filter by severity" value={sev} onChange={(e) => setSev(e.target.value)}><option value="all">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
-        <span className="an-muted">{rows.length} of {all.length} findings. Automated testing cannot prove the absence of defects.</span>
-      </div>
-      {rows.length === 0 && <EmptyState title="No matching findings" description={all.length ? 'Change the search or filter.' : 'The automated checks found nothing to report.'} />}
+      <Section title={ar ? 'المشاكل والأدلة' : 'Issues and evidence'}>
+        {(interruption || failure) && <Alert tone="warning">
+          <p>{missingDecision
+            ? (ar ? 'الوكيل ما استلمش قرار صالح من مزوّدي النموذج ووقف عند الخطوة المسجّلة.' : 'The visitor stopped because the model providers did not return a usable decision.')
+            : (failure?.message || interruption?.context?.[ar ? 'ar' : 'en']?.actual)}</p>
+          <Button variant="secondary" onClick={onVisitors}>{ar ? 'شوفي آخر خطوة وحالة الزوار' : 'See the last step and visitor status'}</Button>
+        </Alert>}
+        <div className="an-toolbar">
+          <input aria-label={ar ? 'ابحثي في النتائج' : 'Search findings'} placeholder={ar ? 'ابحثي في النتائج…' : 'Search findings…'} value={q} onChange={(e) => setQ(e.target.value)} />
+          <select aria-label={ar ? 'درجة المشكلة' : 'Filter by severity'} value={sev} onChange={(e) => setSev(e.target.value)}>
+            <option value="all">{ar ? 'كل الدرجات' : 'All severities'}</option>
+            <option value="high">{ar ? 'عالية' : 'High'}</option>
+            <option value="medium">{ar ? 'متوسطة' : 'Medium'}</option>
+            <option value="low">{ar ? 'منخفضة' : 'Low'}</option>
+          </select>
+          <span className="an-muted">{ar ? `${rows.length} من ${findings.length} نتيجة` : `${rows.length} of ${findings.length} findings`}</span>
+        </div>
+      </Section>
+      {rows.length === 0 && <EmptyState title={ar ? 'مفيش نتائج مطابقة' : 'No matching findings'} />}
       {rows.map((f) => <IssueCard key={f.finding_id} f={f} d={d} onOpen={onOpen} marked={marked.has(f.issue_ids[0])}
         toggle={() => { const n = new Set(marked); n.has(f.issue_ids[0]) ? n.delete(f.issue_ids[0]) : n.add(f.issue_ids[0]); setMarked(n); }} />)}
     </div>
@@ -170,121 +201,386 @@ function Issues({ d, marked, setMarked, onOpen }: { d: AnalysisDetail; marked: S
 }
 
 function Simulation({ d }: { d: AnalysisDetail }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const s = d.simulation;
+  const failures = arr(d.analysis?.visitor_failures);
+  const stopped = Object.values(s.agents).includes('stopped');
+  const routing = d.analysis?.visitor_providers;
+  const providers = arr(routing?.providers);
+  const providerState: Record<string, [string, string]> = {
+    rate_limited: ['وصل لحد الاستخدام المؤقت', 'Rate limited'], quota_exhausted: ['الحصة خلصت', 'Quota exhausted'],
+    available: ['متاح عند نهاية الفحص', 'Available at end of run'], unavailable: ['الطلب ما نجحش', 'Unavailable'],
+    circuit_open: ['المزوّد اتوقف مؤقتًا بعد أخطاء متكررة', 'Paused after repeated errors'],
+    auth_failed: ['المفتاح اترفض', 'Authentication rejected'],
+  };
   return (
     <div className="an-grid">
-      <Alert tone="info">{s.label || 'AI-simulated visitor behaviour - not research with real people'}. These visitors are AI agents driving a real browser; they do not replace research with real users.</Alert>
+      <Section title={ar ? 'حالة الزوار في الجولة' : 'Visitor run status'}>
+        {Object.entries(s.agents).map(([id, status]) => <p key={id}><bdi>{id}</bdi> · {
+          ar ? ({ finished: 'كمّل الرحلة', stopped: 'الرحلة وقفت', waiting: 'في الانتظار', active: 'بيختبر' }[status] || status) : status
+        }</p>)}
+        {stopped && !s.steps_recorded && <Alert tone="warning">{ar ? 'الزوار وقفوا قبل تسجيل أي خطوة. راجعي حالة مزوّدي النموذج وسجل الفحص.' : 'Visitors stopped before recording any steps. Check provider status and the run log.'}</Alert>}
+        {providers.length > 0 && <details className="ux-details" open={stopped}>
+          <summary>{ar ? 'حالة Gemini وGroq عند نهاية الجولة' : 'Gemini and Groq at the end of the run'}</summary>
+          <ul>{providers.map((provider) => <li key={provider.name}>
+            <bdi>{provider.name} · {provider.model}</bdi> · {providerState[provider.state]?.[ar ? 0 : 1] ?? provider.state}
+          </li>)}</ul>
+        </details>}
+        {failures.length > 0 && <details className="ux-details"><summary>{ar ? 'أسباب تعذّر فتح الصفحات وتوقف الزوار' : 'Navigation and visitor errors'}</summary>
+          {failures.map((failure, i) => <p key={i}><bdi>{failure.agent_id} · {failure.error_code} · {failure.message} · {failure.page_url}</bdi></p>)}
+        </details>}
+      </Section>
       <Section title="Visitors chosen for this product" note={`${s.steps_recorded} browser steps recorded.`}>
         {arr(s.personas).length === 0 ? <p className="an-muted">No persona plan was stored for this run.</p> : arr(s.personas).map((p: any) => (
           <div key={p.agent_id} className="an-stage"><div><strong>{p.persona_id.replace(/_/g, ' ')}</strong> <Badge tone="neutral">{d.simulation.agents[p.agent_id] ?? 'n/a'}</Badge>
             <div>{p.why}</div>{p.goal && <div className="an-muted">Goal: {p.goal}</div>}</div></div>))}
       </Section>
       <Section title="Latest recorded steps"><div className="an-wrap"><table className="an-table"><thead><tr><th>Agent</th><th>Action</th><th>Page</th><th>Result</th></tr></thead>
-        <tbody>{arr(s.recent_steps).slice(-25).map((st: any, i: number) => <tr key={i}><td>{st.agent_id}</td><td>{st.action || st.description}</td><td className="an-muted">{st.page_url}</td><td>{st.ok === false ? 'failed' : 'ok'}</td></tr>)}</tbody></table></div></Section>
+        <tbody>{arr(s.recent_steps).slice(-25).map((st: any, i: number) => <tr key={i}><td>{st.agent_id}</td><td>{st.action || st.description}</td><td className="an-muted">{st.page_url}</td><td>{(st.status === 'failed' || st.ok === false) ? (ar ? 'فشلت' : 'failed') : (ar ? 'تمت' : 'ok')}</td></tr>)}</tbody></table></div></Section>
     </div>
   );
 }
 
-const Sources = ({ ids, ev }: { ids: string[]; ev: Record<string, any> }) => <>{ids.map((i) => ev[i] ? <a key={i} href={ev[i].url} target="_blank" rel="noopener noreferrer" className="an-tag retrieved">{ev[i].domain || new URL(ev[i].url).hostname}</a> : null)}</>;
+const externalUrl = (value?: string) => /^https?:\/\//i.test(value || '') ? value : undefined;
+const evidenceById = (d: AnalysisDetail) => Object.fromEntries(arr(d.analysis?.evidence).map((e) => [e.id, e]));
+
+function Sources({ ids, ev }: { ids: string[]; ev: Record<string, any> }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const rows = [...new Set(ids)].map((id) => ev[id]).filter((e) => externalUrl(e?.url));
+  if (!rows.length) return null;
+  return (
+    <details className="ux-details">
+      <summary>{ar ? 'المصادر والنص اللي اتقرا' : 'Sources and excerpts'}</summary>
+      <ul className="an-sources">
+        {rows.map((e) => <li key={e.id}>
+          <p>{e.snippet}</p>
+          <a href={externalUrl(e.url)} target="_blank" rel="noopener noreferrer">{e.title || e.domain || e.url}</a>
+          <span className="an-muted"> · {e.first_party ? (ar ? 'من موقع المنتج' : 'Product site') : (ar ? 'من موقع خارجي' : 'External site')}</span>
+        </li>)}
+      </ul>
+    </details>
+  );
+}
+
+function ResearchControl({ d, tab, onUpdate }: { d: AnalysisDetail; tab: string; onUpdate: (d: AnalysisDetail) => void }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const [query, setQuery] = useState('');
+  const [links, setLinks] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const research = async () => {
+    if (busy) return;
+    setBusy(true); setStatus(''); setError('');
+    try {
+      const result = await analysisService.research(d.analysis_id, query, links.split(/\s+/).map((x) => x.trim()).filter(Boolean));
+      onUpdate(result);
+      const count = result.analysis?.market_request?.sources_read ?? 0;
+      setStatus(count ? (ar ? `اتقرت ${count} صفحة في محاولة التحديث.` : `Read ${count} pages in this refresh.`)
+        : (ar ? 'محاولة التحديث ما قرأتش صفحات جديدة.' : 'The refresh did not read any new pages.'));
+    } catch (e) {
+      setError(getServiceErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!['market', 'competitors', 'icp', 'marketing', 'growth'].includes(tab)) return null;
+  return (
+    <Card padding="md">
+      <form id="report-market-research" className="an-research-form" onSubmit={(event) => { event.preventDefault(); void research(); }}>
+        <label>{ar ? 'سؤال البحث (اختياري)' : 'Research question (optional)'}
+          <input value={query} maxLength={300} onChange={(event) => setQuery(event.target.value)}
+            placeholder={ar ? 'مثال: إيه أهم أسباب اختيار العملاء لمتجر زي ده؟' : 'What makes buyers choose a store like this?'} />
+        </label>
+        <label>{ar ? 'روابط المصادر (اختياري، لحد ٤)' : 'Source links (optional, up to four)'}
+          <textarea dir="ltr" rows={2} value={links} onChange={(event) => setLinks(event.target.value)} placeholder="https://…" />
+        </label>
+        <Button type="submit" disabled={busy || links.trim().split(/\s+/).filter(Boolean).length > 4}>
+          {busy ? (ar ? 'جاري البحث وكتابة الخطة…' : 'Researching and drafting…') :
+            (ar ? 'حدّث البحث والخطة' : 'Refresh research and plan')}
+        </Button>
+      </form>
+      {(busy || status) && <p className="an-muted" role="status">{busy ? (ar ? 'بندور على مصادر خارج موقع المنتج ونقرأ المتاح منها.' : 'Searching for and reading pages outside the product site.') : status}</p>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </Card>
+  );
+}
 
 function Market({ d }: { d: AnalysisDetail }) {
-  const a = d.analysis || {}; const m = a.market; const evs: any[] = arr(a.evidence);
-  if (!evs.length) return <Unavailable what="Market intelligence" why={a.market_request?.reason || a.market_request?.status || 'No live market evidence was retrieved (search is switched off or no provider is configured).'} />;
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const a = d.analysis || {};
+  const rows = arr(a.evidence);
+  const coverage = a.research_coverage || {};
+  const request = a.market_request || {};
+  const [filter, setFilter] = useState('all');
+  const displayed = rows.filter((e) => filter === 'all' || (filter === 'external' ? !e.first_party : e.first_party));
+  const failure = request.status === 'search_unavailable' || request.status === 'unavailable'
+    ? (ar ? 'مزوّد البحث على الويب غير متاح. تقدري تضيفي روابط مباشرة في نموذج البحث.' : 'Web search is unavailable. You can enter direct links to sources.')
+    : (ar ? 'المحاولة الأخيرة ما رجّعتش نصوص قابلة للقراءة.' : 'The latest attempt did not return readable passages.');
   return (
     <div className="an-grid">
-      <Section title="Retrieved evidence" note={`${evs.length} item(s) retrieved from the live web. Each links to its source.`}>
-        <div className="an-wrap"><table className="an-table"><thead><tr><th>Source</th><th>What it says</th><th>Retrieved</th></tr></thead>
-          <tbody>{evs.slice(0, 60).map((e: any) => <tr key={e.id}><td><a href={e.url} target="_blank" rel="noopener noreferrer">{e.title || e.url}</a><br /><Tag kind="retrieved" />{e.verified ? 'verified at source' : 'not verified at source'}</td><td>{String(e.snippet || '').slice(0, 220)}</td><td className="an-muted">{e.retrieved_at}</td></tr>)}</tbody></table></div></Section>
-      {m && <Section title="Customer voices and topics" note="Derived from the retrieved text with pre-trained embeddings and unsupervised clustering."><List items={arr(m.topics).map((t: any) => typeof t === 'string' ? t : t.label || JSON.stringify(t))} />
-        <List items={arr(m.limitations)} /></Section>}
+      <Section title={ar ? 'أبحاث السوق' : 'Market research'}>
+        <div className="an-toolbar">
+          <Badge tone="success">{coverage.independent_pages ?? 0} {ar ? 'صفحة خارجية اتقرت' : 'external pages read'}</Badge>
+          <Badge tone="neutral">{coverage.first_party_pages ?? 0} {ar ? 'صفحة من موقع المنتج' : 'product pages read'}</Badge>
+          <Link to="/market">{ar ? 'صفحة أبحاث السوق' : 'Market research workspace'}</Link>
+        </div>
+        {arr(request.queries).length > 0 && <details className="ux-details">
+          <summary>{ar ? 'عبارات البحث اللي اتنفّذت' : 'Search queries used'}</summary><List items={request.queries} />
+        </details>}
+        {(request.status && request.status !== 'not_requested' && !request.sources_read) && <Alert tone="warning">{failure}</Alert>}
+        {!rows.length && <p>{request.status === 'not_requested'
+          ? (ar ? 'الجولة دي كانت لفحص المتصفح. تقدري تعملي بحث السوق من نفس التقرير.' : 'This run was a browser-only check. You can run market research from this report.')
+          : (ar ? 'لسه مفيش مصادر اتقرت في التقرير ده.' : 'This report has no retrieved sources yet.')}{' '}
+          <a href="#report-market-research">{ar ? 'ابدئي البحث' : 'Start research'}</a></p>}
+      </Section>
+      {rows.length > 0 && <Section title={ar ? 'النصوص اللي اتقرت من المصادر' : 'Retrieved source passages'}>
+        <label className="an-toolbar">{ar ? 'نوع المصدر' : 'Source type'}
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">{ar ? 'الكل' : 'All'}</option>
+            <option value="external">{ar ? 'مواقع خارجية' : 'External sites'}</option>
+            <option value="product">{ar ? 'موقع المنتج' : 'Product site'}</option>
+          </select>
+        </label>
+        {!displayed.length && <p>{ar ? 'مفيش مصادر من النوع ده في التقرير.' : 'The report has no sources of this type.'}</p>}
+        <ul className="an-sources">
+          {displayed.map((e) => <li key={e.id}>
+            <p>{e.snippet}</p>
+            <a href={externalUrl(e.url)} target="_blank" rel="noopener noreferrer">{e.title || e.url}</a>
+            <div className="an-muted">
+              {e.verified ? (ar ? 'اتفتح المصدر واتقرا' : 'Source opened and read') : (ar ? 'النص غير متحقق في الصفحة' : 'Passage unverified at source')}
+              {e.retrieved_at && <> · {formatDateTime(e.retrieved_at)}</>}
+            </div>
+          </li>)}
+        </ul>
+      </Section>}
     </div>
   );
 }
 
 function Competitors({ d }: { d: AnalysisDetail }) {
-  const comps = arr(d.analysis?.market?.competitors);
-  if (!comps.length) return <Unavailable what="Competitor analysis" why="No competitors were identified in the retrieved evidence. None were invented." />;
-  const ev = Object.fromEntries(arr(d.analysis?.evidence).map((e: any) => [e.id, e]));
-  return <Section title="Competitors found in retrieved evidence" note="Only names that appear in cited sources are listed."><div className="an-wrap"><table className="an-table"><tbody>
-    {comps.map((c: any, i: number) => <tr key={i}><td><strong>{c.name || c.label || c.domain || `Competitor ${i + 1}`}</strong></td><td><Sources ids={arr(c.evidence_ids)} ev={ev} /></td><td className="an-muted">{c.note || c.limitation || ''}</td></tr>)}</tbody></table></div></Section>;
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const ev = evidenceById(d);
+  const competitors = arr(d.analysis?.market?.competitors);
+  const proposals = arr(d.analysis?.strategy?.sections?.competitors);
+  return (
+    <Section title={ar ? 'المنافسون' : 'Competitors'}>
+      {!competitors.length && !proposals.length && <p>{ar ? 'المصادر المقروءة لسه ما أثبتتش مين البدائل المنافسة. ضيفي روابط بدائل بتبيع نفس الفئة لنفس السوق.' : 'The retrieved sources are insufficient to identify direct alternatives. Add links to alternatives serving the same category and market.'}</p>}
+      {competitors.map((row) => <article key={row.name}><h3>{row.name}</h3><Sources ids={arr(row.evidence_ids)} ev={ev} /></article>)}
+      {proposals.map((row, i) => <Proposal key={i} row={row} evidence={ev} ar={ar} />)}
+    </Section>
+  );
+}
+
+function Proposal({ row, evidence, ar }: { row: any; evidence: Record<string, any>; ar: boolean }) {
+  return (
+    <article className="an-proposal">
+      <h3>{row.text}</h3>
+      {row.why && <p><strong>{ar ? 'الأساس من البحث' : 'Research basis'}</strong> {row.why}</p>}
+      {row.action && <p><strong>{ar ? 'التنفيذ' : 'Action'}</strong> {row.action}</p>}
+      {row.measure && <p><strong>{ar ? 'طريقة القياس' : 'How to measure'}</strong> {row.measure}</p>}
+      <Sources ids={arr(row.evidence_ids)} ev={evidence} />
+    </article>
+  );
 }
 
 function Icp({ d }: { d: AnalysisDetail }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const icp = d.analysis?.icp;
-  if (!icp || icp.status !== 'computed') return <Unavailable what="Ideal customer profile" why={icp?.reason} />;
-  const ev = Object.fromEntries(arr(d.analysis?.evidence).map((e: any) => [e.id, e]));
+  const hypotheses = arr(icp?.hypotheses);
+  const segments = arr(icp?.segments);
+  const coverage = d.analysis?.research_coverage || {};
+  const ev = evidenceById(d);
+  const hasIndependent = coverage.independent_pages > 0;
   return (
     <div className="an-grid">
-      <Alert tone="info">These are <strong>inferred hypotheses</strong>, not validated customer research. Ranking: {icp.ranking_formula}.</Alert>
-      {arr(icp.segments).map((s: any) => (
-        <Card key={s.id} padding="lg"><div className="an-toolbar"><strong>#{s.rank} {s.label}</strong><Badge tone="warning">{s.confidence} confidence · score {s.score}</Badge><Tag kind="inference" /></div>
-          <p>{s.profile}</p><p><strong>Why it fits:</strong> {s.product_fit}</p>
-          <div className="an-grid cols-3"><div><h4>Needs</h4><List items={s.needs} /></div><div><h4>Pain points</h4><List items={s.pain_points} /></div><div><h4>Motivations</h4><List items={s.motivations} /></div>
-            <div><h4>Barriers</h4><List items={s.barriers} /></div><div><h4>Use cases</h4><List items={s.use_cases} /></div><div><h4>Channels</h4><List items={s.channels} /></div></div>
-          <h4>Messaging</h4><List items={s.messaging} /><p>Sources: <Sources ids={arr(s.evidence_ids)} ev={ev} /></p>
-          <details className="ux-details"><summary>How the score was calculated and what must be validated</summary>
-            <pre>{JSON.stringify(s.score_parts, null, 2)}</pre><List items={s.validation_required} /></details></Card>))}
+      <Section title={ar ? 'ملف العميل المثالي (ICP)' : 'Ideal customer profile (ICP)'}>
+        {!hypotheses.length && !segments.length ? <Alert tone="warning">
+          {hasIndependent
+            ? (ar ? 'اتقرت مصادر خارجية، لكن لسه مفيش أدلة كفاية تربط مجموعة عملاء محددة باحتياج وسبب للشراء.' : 'External sources were read. Evidence is still insufficient to connect a specific group of buyers to a need and purchase trigger.')
+            : (ar ? 'البحث لسه ما جابش صفحات خارجية مقروءة فيها تجارب مشترين. صفحات المنتج توضح المعروض، وتجارب المشترين هي اللي تساعدنا نحدد مين بيشتري وليه.' : 'The research has not retrieved external buyer experiences. Product pages describe the offer. Buyer experiences help establish who buys and why.')}
+          <p>{ar ? 'ضيفي روابط مراجعات مستقلة أو دراسات فيها كلام العملاء عن تجربة الشراء.' : 'Add independent reviews or research containing first-hand purchase experiences.'}</p>
+        </Alert> : <Badge tone="warning">{ar ? 'فرضيات تحتاج تحقق مع عملاء فعليين' : 'Hypotheses to validate with real buyers'}</Badge>}
+        {hypotheses.map((row, i) => <Proposal key={i} row={row} evidence={ev} ar={ar} />)}
+      </Section>
+      {segments.length > 0 && <Section title={ar ? 'أنماط ظهرت في تجارب الشراء' : 'Patterns in buyer evidence'}>
+        {segments.map((s, i) => <article className="an-proposal" key={s.segment_id || i}>
+          <h3>{s.segment}</h3>
+          <p>{ar ? `الموضوع ده ظهر في ${s.size} مصدر من اللي اتقرت.` : s.statement}</p>
+          <Sources ids={arr(s.evidence_ids)} ev={ev} />
+        </article>)}
+      </Section>}
     </div>
   );
 }
 
-function Strategy({ d, keys, title }: { d: AnalysisDetail; keys?: string[]; title: string }) {
-  const st = d.analysis?.strategy;
-  if (!st || !st.sections) return <Unavailable what={title} why={st?.reason} />;
-  const ev = Object.fromEntries(arr(d.analysis?.evidence).map((e: any) => [e.id, e]));
-  const entries = Object.entries<any[]>(st.sections).filter(([k, v]) => (keys ? keys.includes(k) : true) && v.length);
+const STRATEGY_LABELS: Record<string, [string, string]> = {
+  positioning: ['الرسالة التسويقية', 'Positioning'], usp: ['نقاط التميّز', 'Differentiation'],
+  pricing: ['تجارب التسعير', 'Pricing tests'], channels: ['قنوات الوصول', 'Acquisition channels'],
+  content: ['تجارب المحتوى', 'Content tests'], seo: ['الظهور في البحث', 'Search visibility'],
+  roadmap: ['ترتيب التنفيذ', 'Rollout'], kpis: ['القياس', 'Measurement'],
+};
+
+function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: string[]; title: string; onIssues: () => void }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const st = d.analysis?.strategy || {};
+  const ev = evidenceById(d);
+  const limit = st.reason_code === 'provider_limit' || /rate_limit|quota_exhausted/.test(st.reason ?? '');
+  const evidenceCount = Object.values(ev).filter((e: any) => e.verified).length;
+  const marketSkipped = d.analysis?.market_request?.status === 'not_requested';
+  const entries = keys.map((key) => [key, arr(st.sections?.[key]).filter((row) =>
+    row.text && row.why && row.action && row.measure && arr(row.evidence_ids).some((id) => ev[id]?.verified),
+  )] as const).filter(([, rows]) => rows.length);
+  const barrier = arr(d.analysis?.dossiers).find((f) => f.code === 'control_no_reaction' && f.context?.sample);
+  const explanation = limit
+    ? (ar ? 'البحث والكتابة مرحلتين. طلب كتابة الخطة وقف بسبب حد استخدام مزوّدي النماذج.' : 'The plan-writing request hit the model providers’ usage limits.')
+    : !evidenceCount
+      ? (marketSkipped
+        ? (ar ? 'بحث السوق ما اتطلبش في الجولة دي. ابدئي البحث من نفس التقرير عشان تتكتب خطة من مصادر.' : 'Market research was skipped for this run. Start research to write a source-based plan.')
+        : (ar ? 'لسه مفيش مصادر مقروءة كفاية لكتابة الخطة.' : 'There is not enough retrieved evidence to write the plan.'))
+      : (ar ? 'لسه مفيش مقترح تسويقي مكتمل فيه دليل، وخطوة تنفيذ، وطريقة قياس.' : 'There is no complete proposal with a source, a specific action and a way to measure it yet.');
   return (
     <div className="an-grid">
-      <Alert tone="info">{st.limitation} Nothing here is a measured result; rows labelled hypothesis, assumption or experiment need validation.</Alert>
-      {st.empty_sections?.length > 0 && !keys && <Alert tone="warning">No supported content for: {st.empty_sections.map((k: string) => st.headings[k]).join(', ')}.</Alert>}
-      {entries.length === 0 && <EmptyState title="No supported rows" description="The model produced nothing that could be tied to evidence." />}
-      {entries.map(([k, rows]) => <Section key={k} title={st.headings[k] || k}>{rows.map((r: any, i: number) => (
-        <p key={i}><Badge tone={r.kind === 'fact' ? 'success' : 'warning'}>{r.kind}</Badge> {r.text} <span className="an-muted">[{r.basis}]</span> <Sources ids={arr(r.evidence_ids)} ev={ev} /></p>))}</Section>)}
+      <Section title={title}>
+        <p>{ar ? `نصوص اتقرت من المصادر: ${evidenceCount}` : `Passages read at source: ${evidenceCount}`}</p>
+        {!entries.length && <Alert tone="warning">{explanation}{' '}
+          <a href="#report-market-research">{ar ? 'حدّثي البحث والخطة' : 'Refresh research and plan'}</a>
+        </Alert>}
+        {entries.length > 0 && <Badge tone="warning">{ar ? 'تجارب مقترحة للقياس' : 'Experiments to measure'}</Badge>}
+      </Section>
+      {entries.map(([key, rows]) => <Section key={key} title={STRATEGY_LABELS[key]?.[ar ? 0 : 1] ?? key}>
+        {rows.map((r, i) => <Proposal key={i} row={r} evidence={ev} ar={ar} />)}
+      </Section>)}
+      {barrier && <Section title={ar ? 'نقطة في رحلة الزائر تستحق اختبار قبل جلب زيارات' : 'Visitor action to check before acquiring traffic'}>
+        <p>{barrier.context?.[ar ? 'ar' : 'en']?.title || barrier.title}</p>
+        <p>{barrier.context?.[ar ? 'ar' : 'en']?.verify}</p>
+        <Button variant="secondary" onClick={onIssues}>{ar ? 'افتح دليل المشكلة' : 'Open the finding'}</Button>
+      </Section>}
     </div>
   );
 }
 
-function Plan({ d }: { d: AnalysisDetail }) {
-  const p = d.analysis?.plan;
+function Plan({ d, onUpdate, onIssues, onVisitors }: {
+  d: AnalysisDetail; onUpdate: () => Promise<void>; onIssues: () => void; onVisitors: () => void;
+}) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const [sel, setSel] = useState(0);
-  if (!p || p.status !== 'computed') return <Unavailable what="The optimization plan" why={p?.reason || 'There were no findings or strategy actions to plan.'} />;
-  const all = [p.unconstrained, ...arr(p.scenarios)].filter(Boolean); const sc = all[sel] ?? all[0];
-  if (!sc) return <Unavailable what="The optimization plan" why={p.reason || 'The solver stored no scenario for this run.'} />;
+  const p = d.analysis?.plan;
+  const scenarios = [p?.unconstrained, ...arr(p?.scenarios)].filter((s) => s && (arr(s.selected).length || arr(s.postponed).length));
+  const current = scenarios[sel] ?? scenarios[0];
   return (
     <div className="an-grid">
-      <Alert tone="info"><strong>{p.objective}</strong> Effort figures are estimates and impact is a 0–1 priority score; neither is measured revenue or conversion. No budget was asked for: scenarios are fractions of the total estimated effort ({p.inputs?.total_estimated_hours ?? '—'} h).</Alert>
-      <div className="an-toolbar" role="group" aria-label="Scenario">{all.map((s: any, i: number) => <Button key={i} variant={i === sel ? 'primary' : 'secondary'} onClick={() => setSel(i)}>{s.label}</Button>)}</div>
-      <Section title={sc.label} note={sc.basis}>
-        <p>Solver: {sc.solver?.method ?? 'not recorded'} · status <strong>{sc.status}</strong>{sc.solver?.proven_optimal ? ' (proven optimal)' : ''} · OR-Tools cross-check: {sc.solver?.ortools_cross_check?.ran ? (sc.solver.ortools_cross_check.agrees ? 'agrees' : 'DISAGREES') : 'not run'} · {sc.totals?.actions ?? arr(sc.selected).length} actions, {sc.totals?.hours ?? '—'} h, impact score {sc.totals?.impact_score ?? '—'}</p>
-        {arr(sc.notes).map((n: string, i: number) => <Alert key={i} tone="warning">{n}</Alert>)}
-        <h3>Chosen, and why</h3>
-        <div className="an-wrap"><table className="an-table"><thead><tr><th>Action</th><th>Type</th><th>Hours (est.)</th><th>Impact score</th><th>Why</th></tr></thead>
-          <tbody>{arr(sc.selected).map((a: any) => <tr key={a.id}><td>{a.title}</td><td>{a.kind}</td><td>{a.effort_hours}</td><td>{a.impact}</td><td>{a.why_selected}</td></tr>)}</tbody></table></div>
-        <h3>Postponed, and why</h3>
-        <div className="an-wrap"><table className="an-table"><tbody>{arr(sc.postponed).map((a: any) => <tr key={a.id}><td>{a.title}</td><td>{a.why_postponed}</td></tr>)}</tbody></table></div>
-      </Section>
-      <Section title="How stable is this plan?" note={p.sensitivity?.note}>{p.sensitivity?.error ? <p>{p.sensitivity.error}</p> : <p>{p.sensitivity?.summary}</p>}</Section>
-      <p className="an-muted">{arr(p.assumptions).join(' ')} {arr(p.limitations).join(' ')}</p>
+      <Roadmap d={d} onUpdate={onUpdate} onIssues={onIssues} onVisitors={onVisitors} />
+      {current && <Section title={ar ? 'ترتيب الإصلاحات حسب المجهود' : 'Repair priorities by effort'}>
+        {scenarios.length > 1 && <div className="an-toolbar" role="group" aria-label={ar ? 'اختيار السيناريو' : 'Choose scenario'}>
+          {scenarios.map((scenario, i) => <Button key={i} aria-pressed={current === scenario}
+            variant={current === scenario ? 'primary' : 'secondary'} onClick={() => {
+              setSel(i);
+              requestAnimationFrame(() => document.getElementById('repair-scenario-result')?.focus());
+            }}>
+            {ar ? (i === 0 ? 'الخطة الكاملة' : scenario.label?.match(/^up to (\d+)h$/i)
+              ? `لحد ${scenario.label.match(/^up to (\d+)h$/i)[1]} ساعة` : `السيناريو ${i + 1}`) : scenario.label}
+          </Button>)}
+        </div>}
+        <p id="repair-scenario-result" tabIndex={-1} aria-live="polite">
+          {ar ? `إجراءات ضمن الخطة: ${arr(current.selected).length} · مؤجلة: ${arr(current.postponed).length}`
+            : `Scheduled: ${arr(current.selected).length} · Postponed: ${arr(current.postponed).length}`}
+        </p>
+        <div className="an-wrap"><table className="an-table">
+          <thead><tr><th>{ar ? 'الإجراء' : 'Action'}</th><th>{ar ? 'الساعات المقدّرة' : 'Estimated hours'}</th>
+            <th>{ar ? 'الأولوية' : 'Priority'}</th></tr></thead>
+          <tbody>{[...arr(current.selected), ...arr(current.postponed)].map((row, index) =>
+            <tr key={row.id || row.finding_id || index}>
+              <td>{row.title}</td><td>{row.effort_hours ?? '—'}</td>
+              <td>{index < arr(current.selected).length ? (ar ? 'ضمن الخطة' : 'Scheduled') : (ar ? 'مؤجل' : 'Postponed')}</td>
+            </tr>)}</tbody>
+        </table></div>
+        <details className="ux-details">
+          <summary>{ar ? 'تفاصيل الحساب والتقديرات' : 'Calculation and estimates'}</summary>
+          {p?.objective && <p>{p.objective}</p>}
+          {current.basis && <p>{current.basis}</p>}
+          {arr(current.notes).map((note, i) => <p key={i}>{note}</p>)}
+          {p?.sensitivity?.summary && <p>{p.sensitivity.summary}</p>}
+          <p>{arr(p?.assumptions).join(' ')} {arr(p?.limitations).join(' ')}</p>
+        </details>
+      </Section>}
     </div>
   );
 }
 
-function Roadmap({ d }: { d: AnalysisDetail }) {
-  const p = d.analysis?.plan; const kg = d.analysis?.knowledge_graph;
-  if (!p || p.status !== 'computed') return <Unavailable what="The action roadmap" />;
-  return (
-    <div className="an-grid">
-      <Section title="What to do first" note="Waves follow the dependency order: an action only appears in a later wave when it needs an earlier one (for example, fix the checkout before advertising to it).">
-        {[1, 2, 3, 4].map((w) => { const rows = arr(p.roadmap).filter((r: any) => r.wave === w); return rows.length === 0 ? null : (
-          <div key={w}><h3>Wave {w}</h3><div className="an-wrap"><table className="an-table"><tbody>{rows.map((r: any) => (
-            <tr key={r.id}><td>{r.order}</td><td><Badge tone={r.kind === 'fix' ? 'danger' : 'info'}>{r.kind === 'fix' ? 'product fix' : 'marketing'}</Badge></td><td>{r.title}{r.dependency_reason && <div className="an-muted">{r.dependency_reason}</div>}</td><td>{r.effort_hours} h (est.)</td></tr>))}</tbody></table></div></div>); })}
-      </Section>
-      {kg && <Section title="Product-Market Knowledge Graph" note={kg.provenance}><p>{kg.algorithms.nodes} nodes · {kg.algorithms.edges} relationships.</p>
-        {arr(kg.algorithms.top_pagerank).length > 0 && <><h4>Most connected</h4><List items={arr(kg.algorithms.top_pagerank).map((x: any) => `${x.label} (PageRank ${x.score})`)} /></>}
-        {arr(kg.algorithms.longest_dependency_chain).length > 0 && <><h4>Longest chain that must happen in order</h4><p>{kg.algorithms.longest_dependency_chain.join(' → ')}</p></>}
-        <details className="ux-details"><summary>All relationships</summary><div className="an-wrap"><table className="an-table"><tbody>{arr(kg.edges).slice(0, 150).map((e: any, i: number) => <tr key={i}><td>{e.source}</td><td>{e.relation}</td><td>{e.target}</td><td><Tag kind={e.basis} /></td></tr>)}</tbody></table></div></details></Section>}
-    </div>
-  );
+function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
+  d: AnalysisDetail; onUpdate: () => Promise<void>; onIssues: () => void; onVisitors: () => void;
+}) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState('');
+  const plan = d.analysis?.action_plan;
+  const items = arr(plan?.items);
+  const findings = arr(d.analysis?.dossiers).filter((f) => f.context?.kind === 'finding');
+  const ordered = arr(d.analysis?.plan?.roadmap).filter((r) => r.kind === 'fix' && r.category === 'product');
+  const fromReport = ordered.map((r) => findings.find((f) => f.finding_id === r.id)).filter(Boolean);
+  const fallback = (fromReport.length ? fromReport : findings).slice(0, 6);
+  const status = state || plan?.status || '';
+  const visitorsStopped = Object.values(d.simulation.agents).some((value) => value === 'stopped');
+  const reason = status === 'provider_unavailable'
+    ? (ar ? 'مزوّدي كتابة الخطة ما ردّوش في المحاولة دي.' : 'The plan providers could not serve this attempt.')
+    : status === 'invalid_output'
+      ? (ar ? 'الرد ما كانش فيه خطوات كاملة مربوطة بأدلة الجولة.' : 'The response had no complete steps linked to the run evidence.')
+      : status === 'error' ? (ar ? 'حصل خطأ في طلب كتابة الخطة.' : 'The action-plan request failed.') : '';
+  const generate = async () => {
+    setBusy(true); setState('');
+    try {
+      const result = await analysisService.actionPlan(d.analysis_id);
+      setState(result.status);
+      if (result.status === 'ready') await onUpdate();
+    } catch {
+      setState('error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="an-grid">
+    <Section title={ar ? 'خطة العمل' : 'Action plan'}>
+      {findings.length > 0 && <Button onClick={() => void generate()} disabled={busy}>
+        {busy ? (ar ? 'جاري كتابة الخطة…' : 'Writing the plan…') :
+          items.length ? (ar ? 'حدّث خطة العمل' : 'Refresh action plan') : (ar ? 'اكتب خطة العمل من الأدلة' : 'Write a plan from the evidence')}
+      </Button>}
+      {reason && <Alert tone="warning">{reason}</Alert>}
+      {!items.length && !findings.length && <>
+        <p>{visitorsStopped ? (ar ? 'فيه زوار وقفوا أثناء الفحص، والجزء اللي اتسجّل مفيهوش دليل كفاية لكتابة إصلاح.' :
+          'Some visitors stopped during the run. The recorded portion has too little evidence for a repair plan.') :
+          (ar ? 'الجولة ما سجّلتش عطل قابل للإصلاح. تقدري تراجعي الرحلات اللي اتفحصت.' :
+            'The run found no repairable issue. Review the visitor journeys for what was tested.')}</p>
+        <Button variant="secondary" onClick={onVisitors}>{ar ? 'افتحي حالة الزوار' : 'Open visitor status'}</Button>
+      </>}
+      {!items.length && fallback.length > 0 && <h3>{ar ? 'خطوات الإصلاح المسجّلة في التقرير' : 'Repair steps from the report'}</h3>}
+      <ol>
+        {items.length ? items.map((row) => <li className="an-proposal" key={row.finding_id}>
+          <h3>{row.title}</h3>
+          <p>{row.why}</p>
+          <p><strong>{ar ? 'التنفيذ' : 'Action'}</strong> {row.action}</p>
+          <p><strong>{ar ? 'معيار نجاح الإصلاح' : 'Pass condition'}</strong> {row.verify}</p>
+          <a href={externalUrl(row.page)} target="_blank" rel="noopener noreferrer"><bdi>{row.page}</bdi></a>
+        </li>) : fallback.map((f) => {
+          const c = f.context?.[ar ? 'ar' : 'en'];
+          return <li className="an-proposal" key={f.finding_id}>
+            <h3>{c?.title || f.title}</h3><p>{c?.fix || f.recommendation || f.explanation}</p>
+            {c?.verify && <p><strong>{ar ? 'التحقق' : 'Verification'}</strong> {c.verify}</p>}
+          </li>;
+        })}
+      </ol>
+      {findings.length > 0 && <Button variant="secondary" onClick={onIssues}>{ar ? 'افتحي الأدلة' : 'Open findings'}</Button>}
+    </Section>
+  </div>;
 }
 
 function Retest({ d, marked, onOpen }: { d: AnalysisDetail; marked: Set<string>; onOpen: (s: Shot, b?: Shot) => void }) {
@@ -322,88 +618,49 @@ const toShot = (x: { url: string; label?: string; page_url?: string }): Shot => 
 
 
 /** The engine's English wording, mounted only when the reader asks for it. */
-function OriginalWording({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="ux-details" style={{ marginTop: 4 }} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary style={{ fontSize: 'var(--text-xs)' }}>النص الأصلي بالإنجليزي</summary>
-      {open && <p className="settings-note" style={{ margin: 0 }}>{text}</p>}
-    </details>
-  );
-}
-
-/* --------------------------------------------------------------------------------------------- summary */
 const sevRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
-function Why({ children }: { children: ReactNode }) { return <div className="an-why"><span className="an-why__label">Evidence</span>{children}</div>; }
-function FactChips({ ids, facts }: { ids: string[]; facts: Record<string, string> }) {
-  return <>{ids.map((i) => facts[i] ? <span key={i} className="an-tag observed" title="Seen on your site by the browser">{facts[i]}</span> : null)}</>;
-}
+
 function Summary({ d, go, onOpen }: { d: AnalysisDetail; go: (t: string) => void; onOpen: (s: Shot) => void }) {
   const { language } = useLanguage();
   const ar = language === 'ar';
-  const a = d.analysis || {}; const facts: Record<string, string> = a.product_facts || {};
-  const ev = Object.fromEntries(arr(a.evidence).map((e: any) => [e.id, e]));
-  const dossiers: Dossier[] = [...arr(a.dossiers)].sort((x, y) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3));
-  const icp = a.icp; const st = a.strategy; const plan = a.plan; const sections = st?.sections || {};
-  const vp: any[] = [...arr(sections.value_proposition), ...arr(sections.usp)].slice(0, 3);
-  const msgs: any[] = arr(sections.messages).slice(0, 2);
-  const ACTION_CATS = ['acquisition', 'campaign', 'organic', 'retention', 'pricing'];
-  const mkt: any[] = arr(plan?.roadmap).filter((r: any) => r.kind === 'marketing' && ACTION_CATS.includes(r.category)).slice(0, 5);
-  const fixes: any[] = arr(plan?.roadmap).filter((r: any) => r.kind === 'fix').slice(0, 5);
-  const stage = (k: string) => d.pipeline.stages.find((s) => s.key === k);
-  const why = (k: string) => { const s = stage(k); return s ? `${s.error || s.detail || s.status}${s.hint ? ` — ${s.hint}` : ''}` : ''; };
+  const a = d.analysis || {};
+  const evidence = evidenceById(d);
+  const all: Dossier[] = arr(a.dossiers);
+  const findings = all.filter((f) => !f.context || f.context.kind === 'finding')
+    .sort((x, y) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3));
+  const buyer = arr(a.icp?.hypotheses)[0];
+  const proposal = [...arr(a.strategy?.sections?.positioning), ...arr(a.strategy?.sections?.channels)]
+    .find((row) => row.text && row.why && row.action && row.measure && arr(row.evidence_ids).some((id) => evidence[id]?.verified));
   return (
     <div className="an-grid">
-      <Alert tone="info">Everything on this page comes with its evidence: a screenshot, a source link, or the exact text seen on your site. If something could not be backed up, it is not shown.</Alert>
-
-      <Section title="1. What is wrong with the product?">
-        {dossiers.length === 0 ? <p>No problems were detected by the automated checks.</p> : dossiers.slice(0, 3).map((f) => (
-          <div key={f.finding_id} className="an-answer">
-            <p><Sev s={f.severity} /> <strong>{ar ? findingLine((f as any).code ?? f.category ?? '', f.page_url, true, '') : f.title}</strong>{ar ? null : <> — {f.explanation}</>}</p>
-            {ar && <OriginalWording text={f.explanation} />}
-            <Why>
-              {f.screenshots[0] ? <Thumb shot={f.screenshots[0]} onOpen={() => onOpen(f.screenshots[0])} /> : <span className="an-muted">{f.screenshot_note || 'No screenshot (non-visual issue).'}</span>}
-              <span className="an-muted">Page: {f.page_url}. {f.reproduction?.status === 'reproduced' ? 'Seen again in a fresh browser.' : ''}</span>
-            </Why>
-            <FixBlock code={(f as any).code ?? f.category} params={(f as any).params} recommendation={f.recommendation} ar={ar} />
-          </div>))}
-        {dossiers.length > 3 && <Button variant="secondary" onClick={() => go('issues')}>See all {dossiers.length} problems</Button>}
+      {all.some((f) => f.context?.kind === 'interruption') && <Alert tone="warning">{ar
+        ? 'الاختبار في المتصفح وقف قبل ما يكمّل كل الرحلات. الأدلة اللي اتسجّلت ظاهرة في قسم المشاكل.'
+        : 'Browser testing stopped before completing every journey. Recorded evidence is available in Issues.'}</Alert>}
+      <Section title={ar ? 'أهم النتائج في المتصفح' : 'Main browser findings'}>
+        {!findings.length && <p>{ar ? 'الجولة دي ما سجّلتش مشكلة متحققة.' : 'This run has no observed finding.'}</p>}
+        {findings.slice(0, 3).map((f) => {
+          const context = f.context?.[ar ? 'ar' : 'en'];
+          return <article key={f.finding_id} className="an-proposal">
+            <h3>{context?.title || (ar ? findingLine(f.code || f.category, f.page_url, true, f.title) : f.title)}</h3>
+            <p>{context?.impact || f.explanation}</p>
+            {f.screenshots[0] && <Thumb shot={f.screenshots[0]} onOpen={() => onOpen(f.screenshots[0])} />}
+          </article>;
+        })}
+        <Button variant="secondary" onClick={() => go('issues')}>{ar ? 'المشاكل والأدلة والإصلاح' : 'Issues, evidence and fixes'}</Button>
       </Section>
-
-      <Section title="2. Who are the best customers?">
-        {icp?.status === 'computed' ? <>
-          {icp.market_evidence_used === false && <Alert tone="warning">No market source was available, so these are based only on what your site says. Confidence is low.</Alert>}
-          {arr(icp.segments).slice(0, 3).map((s: any) => (
-            <div key={s.id} className="an-answer">
-              <p><strong>#{s.rank} {s.label}</strong> <Badge tone="warning">{s.confidence} confidence</Badge></p>
-              <p>{s.profile}</p><p><strong>Why they fit:</strong> {s.product_fit}</p>
-              {arr(s.needs).length > 0 && <p><strong>They need:</strong> {arr(s.needs).slice(0, 3).join(' · ')}</p>}
-              <Why><FactChips ids={arr(s.product_fact_ids)} facts={{ ...facts, ...(icp.product_facts || {}) }} /><Sources ids={arr(s.evidence_ids)} ev={ev} /></Why>
-            </div>))}
-          <Button variant="secondary" onClick={() => go('icp')}>Full customer profiles</Button></> :
-          <Unavailable what="Customer segments" why={`${icp?.reason || why('icp')}${icp?.fix ? ` — ${icp.fix}` : ''}`} />}
+      <Section title={ar ? 'السوق والجمهور' : 'Market and audience'}>
+        <p>{ar ? `صفحات خارجية اتقرت: ${a.research_coverage?.independent_pages ?? 0}`
+          : `External pages read: ${a.research_coverage?.independent_pages ?? 0}`}</p>
+        {buyer && <><Badge tone="warning">{ar ? 'فرضية عميل مثالي' : 'ICP hypothesis'}</Badge><p>{buyer.text}</p></>}
+        <div className="an-toolbar">
+          <Button variant="secondary" onClick={() => go('market')}>{ar ? 'مصادر السوق' : 'Market sources'}</Button>
+          <Button variant="secondary" onClick={() => go('icp')}>{ar ? 'ملف العميل المثالي (ICP)' : 'Ideal customer profile (ICP)'}</Button>
+        </div>
       </Section>
-
-      <Section title="3. What is your value proposition?">
-        {vp.length ? <>
-          {vp.map((r: any, i: number) => <div key={i} className="an-answer"><p>{r.text}</p><Why><FactChips ids={arr(r.product_fact_ids)} facts={facts} /><Sources ids={arr(r.evidence_ids)} ev={ev} />{arr(r.finding_ids).length > 0 && <span className="an-tag observed">backed by a test finding</span>}<Badge tone={r.kind === 'fact' ? 'success' : 'warning'}>{r.kind}</Badge></Why></div>)}
-          {msgs.length > 0 && <><h3>Suggested messages</h3>{msgs.map((r: any, i: number) => <p key={i}>“{r.text}”</p>)}</>}</> :
-          <Unavailable what="The value proposition" why={`${st?.reason || why('strategy')}${st?.fix ? ` — ${st.fix}` : ''}`} />}
-      </Section>
-
-      <Section title="4. What is the best marketing plan?">
-        {mkt.length ? <>
-          {st?.market_evidence_used === false && <Alert tone="warning">Built from your site only: no external market source was available.</Alert>}
-          <ol>{mkt.map((r: any) => <li key={r.id}><strong>{r.title}</strong>{r.dependency_reason && <div className="an-muted">⏳ {r.dependency_reason}</div>}</li>)}</ol>
-          <p className="an-muted">Ordered by the optimizer; actions marked ⏳ wait until the product problems on the buying path are fixed.</p></> :
-          <Unavailable what="The marketing plan" why={`${st?.reason || why('strategy')}${st?.fix ? ` — ${st.fix}` : ''}`} />}
-        <Button variant="secondary" onClick={() => go('marketing')}>Full marketing strategy</Button>
-      </Section>
-
-      <Section title="5. What should you do first?">
-        {fixes.length || mkt.length ? <ol>{[...fixes.slice(0, 3), ...mkt.slice(0, 2)].map((r: any) => <li key={r.id}><Badge tone={r.kind === 'fix' ? 'danger' : 'info'}>{r.kind === 'fix' ? 'fix' : 'marketing'}</Badge> {r.title}</li>)}</ol> :
-          <p className="an-muted">Nothing to plan yet.</p>}
-        <Button variant="secondary" onClick={() => go('roadmap')}>Full roadmap</Button>
+      <Section title={ar ? 'خطة التسويق' : 'Marketing plan'}>
+        {proposal ? <Proposal row={proposal} evidence={evidence} ar={ar} />
+          : <p>{ar ? 'لسه مفيش تجربة تسويقية مكتملة في التقرير.' : 'The report has no complete marketing experiment yet.'}</p>}
+        <Button variant="secondary" onClick={() => go('marketing')}>{ar ? 'تفاصيل خطة التسويق' : 'Marketing plan details'}</Button>
       </Section>
     </div>
   );
@@ -413,30 +670,10 @@ const TABS = [['summary', 'Summary'], ['overview', '1. Product'], ['health', '2.
   ['icp', '7. Customers'], ['marketing', '8. Marketing'], ['growth', '9. Growth'], ['plan', '10. Plan'], ['roadmap', '11. Roadmap'], ['retest', '12. Re-test']] as const;
 
 
-/* What each section is for, said in one line before anything else appears. */
-const TAB_LEAD: Record<string, string> = {
-  summary: 'الخلاصة: أهم اللي لقيناه، وأول حاجة تعملها.',
-  overview: 'ده اللي موقعك بيقوله للزائر من غير ما حد يشرحله حاجة.',
-  health: 'صحة الموقع رقم واحد بسيط: كل ما يزيد، الزائر بيلاقي طريقه أسهل.',
-  issues: 'كل حاجة وقفت في طريق الزائر، ومعاها اللي تعمله.',
-  simulation: 'زوار تجريبيين دخلوا موقعك الحقيقي، وده اللي عملوه خطوة بخطوة.',
-  market: 'اللي لقيناه في السوق من مصادر حقيقية، وكل مصدر مفتوح جنبه.',
-  competitors: 'مين اللي بياخد زبونك، وليه بيروحله.',
-  icp: 'مين أكتر واحد ممكن يستفيد من منتجك، ومرتبين بالأولوية.',
-  marketing: 'الكلام اللي تقوله، وفين تقوله، عشان الناس تعرفك.',
-  growth: 'فرص تكبر بيها من غير ما تبدأ من الصفر.',
-  plan: 'أهم الحاجات اللي تصلحها، مرتّبة حسب اللي بيرجّع أكتر بأقل شغل.',
-  roadmap: 'بنعمل إيه الأول، وبنعمل إيه بعد كده، وفي كام ساعة.',
-  retest: 'افحص تاني بعد الإصلاحات، وشوف الفرق بالأرقام.',
-};
-
-/* Which Arabic section belongs to which tab. Tabs that have no Arabic section of their own keep the lead line
-   and the technical fold, so no panel is ever a blank card. */
-const TAB_SECTION: Record<string, string> = {
-  summary: 'overview', overview: 'overview', health: 'overview',
-  issues: 'findings', icp: 'customers', simulation: 'customers',
-  plan: 'plan', roadmap: 'plan', marketing: 'marketing', growth: 'marketing', retest: 'retest',
-  market: 'market', competitors: 'competitors',
+const TABS_AR: Record<string, string> = {
+  summary: 'الخلاصة', overview: 'المنتج', health: 'صحة المنتج', issues: 'المشاكل والأدلة',
+  simulation: 'رحلات المستخدمين', market: 'السوق', competitors: 'المنافسون', icp: 'العميل المثالي (ICP)',
+  marketing: 'خطة التسويق', growth: 'فرص النمو', plan: 'خطة التحسين', roadmap: 'خريطة العمل', retest: 'إعادة الاختبار',
 };
 
 const STAGE_AR: Record<string, string> = {
@@ -444,29 +681,6 @@ const STAGE_AR: Record<string, string> = {
   market: 'أبحاث السوق', customers: 'تحديد العملاء', marketing: 'خطة التسويق', growth: 'فرص النمو',
   plan: 'حساب الخطة', roadmap: 'خريطة الطريق', report: 'كتابة التقرير', retest: 'إعادة الاختبار',
 };
-
-/**
- * The problems list carries both pictures on each row: the one where the problem shows, and the page as the
- * visitor sees it. Small, but legible, with a caption under each.
- */
-function ShotImage({ shot, caption, zoom }: { shot: Shot; caption: string; zoom?: boolean }) {
-  const { src, failed } = useShot(shotUrl(shot));
-  return (
-    <figure style={{ margin: 0 }}>
-      <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 8,
-                    border: zoom ? '3px solid #d33a3a' : '1px solid var(--color-border)' }}>
-        {failed
-          ? <p className="an-muted" style={{ padding: 8 }}>الصورة مش متاحة.</p>
-          : src
-            ? <img src={src} alt={caption}
-                   style={{ width: '100%', display: 'block', transform: zoom ? 'scale(1.7)' : 'none',
-                            transformOrigin: 'top center' }} />
-            : <p className="an-muted" style={{ padding: 8 }}>بتتحمّل…</p>}
-      </div>
-      <figcaption className="an-muted" style={{ fontSize: 12, marginTop: 4 }}>{caption}</figcaption>
-    </figure>
-  );
-}
 
 /**
  * A question about this run, answered only from what the run recorded. Each answer carries the record it came
@@ -511,39 +725,6 @@ function AskCard({ id }: { id: string }) {
   );
 }
 
-
-function ProblemPictures({ d }: { d: AnalysisDetail }) {
-  const shots = (f: Dossier) => arr((f as { screenshots?: Shot[] }).screenshots);
-  const marked = (f: Dossier) => shots(f).filter((x) => (x as { highlighted?: boolean }).highlighted);
-  const plain = (f: Dossier) => shots(f).filter((x) => !(x as { highlighted?: boolean }).highlighted);
-  const rows = arr(d.analysis?.dossiers).slice(0, 12);
-  if (!rows.length) return null;
-  return (
-    <div className="an-grid" style={{ marginTop: 'var(--space-4)' }}>
-      {rows.map((f) => {
-        const problem = marked(f)[0] ?? shots(f)[0];
-        const page = plain(f)[0] ?? shots(f)[1];
-        if (!problem && !page) return null;
-        return (
-          <Card key={f.finding_id} padding="md">
-            <p style={{ marginBottom: 6 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
-            <p style={{ marginBottom: 4 }}>
-              <strong>اللي محتاج يتصلح:</strong> {(f as Dossier & { recommendation_ar?: string }).recommendation_ar
-                || 'راجع الجزء ده من الصفحة، وظبّط اللي ناقص.'}
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              {problem && <ShotImage shot={problem} caption="مكان المشكلة (مقرّب ومحدَّد بالإطار الأحمر)" zoom />}
-              {page && <ShotImage shot={page} caption="الصفحة كاملة زي ما الزائر شافها" />}
-            </div>
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
-
-
-/* --------------------------------------------------------------------------------------------- page */
 export function AnalysisPage() {
   const { id = '' } = useParams();
   const { language } = useLanguage();
@@ -558,17 +739,8 @@ export function AnalysisPage() {
   // stays in memory: rewriting the query string remounted the panel and lost the reader's place.
   const setTab = (next: string) => setTabState(next);
   const [marked, setMarked] = useState<Set<string>>(new Set());
-  const [arabic, setArabic] = useState<ArabicSection[]>([]);
   const [open, setOpen] = useState<{ shot: Shot; before?: Shot } | null>(null);
   const load = useCallback(async () => { try { setDetail(await analysisService.get(id)); } catch (e) { setError(getServiceErrorMessage(e)); } }, [id]);
-
-  // The Arabic reading of this run: written once on the server, then shown as the section a person actually reads.
-  useEffect(() => {
-    if (!ar) { setArabic([]); return; }
-    let alive = true;
-    analysisService.arabic(id).then((r) => { if (alive) setArabic(r.sections ?? []); }).catch(() => { if (alive) setArabic([]); });
-    return () => { alive = false; };
-  }, [id, ar]);
 
   useEffect(() => {
     let alive = true; let timer: number | undefined;
@@ -583,7 +755,6 @@ export function AnalysisPage() {
     tick(); return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [id, load]);
 
-  const parentShots = useMemo(() => undefined, []);
   if (error) return <div className="page"><ErrorState message={error} onRetry={() => window.location.reload()} /></div>;
   if (!prog) return <div className="page"><LoadingState label="Loading analysis…" /></div>;
   if (prog.status === 'queued' || prog.status === 'running') {
@@ -595,72 +766,36 @@ export function AnalysisPage() {
     );
   }
   if (!detail) return <div className="page"><LoadingState label="Preparing the dashboard…" /></div>;
-  const failedStage = detail.pipeline.stages.find((s) => s.key === 'test' && s.status === 'failed');
-  const dossiersForStory = arr(detail.analysis?.dossiers);
-  const worst = dossiersForStory.slice().sort((x: any, y: any) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3))[0];
-  const topSeverity = worst ? (ar ? findingLine(String((worst as any).code ?? (worst as any).category ?? ''), String((worst as any).page_url ?? ''), true) : String(worst.title || '').slice(0, 90)) : '';
-  const found = detail.issue_count || dossiersForStory.length;
-  // No digits on the Arabic screens: a score becomes a word the reader can act on.
-  const healthWord = detail.health_score == null ? ''
-    : detail.health_score >= 80 ? 'كويسة' : detail.health_score >= 60 ? 'متوسطة' : 'ضعيفة';
-
-  const arSection = arabic.find((x) => x.key === (TAB_SECTION[tab] ?? ''));
   const tabBody = (
     <>
           {tab === 'summary' && <Summary d={detail} go={setTab} onOpen={(s) => setOpen({ shot: s })} />}
           {tab === 'overview' && <Overview d={detail} />}
           {tab === 'health' && <Health d={detail} />}
-          {tab === 'issues' && <Issues d={detail} marked={marked} setMarked={setMarked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
+          {tab === 'issues' && <Issues d={detail} marked={marked} setMarked={setMarked} onVisitors={() => setTab('simulation')} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
           {tab === 'simulation' && <Simulation d={detail} />}
           {tab === 'market' && <Market d={detail} />}
           {tab === 'competitors' && <Competitors d={detail} />}
           {tab === 'icp' && <Icp d={detail} />}
-          {tab === 'marketing' && <Strategy d={detail} title="Marketing strategy" />}
-          {tab === 'growth' && <Strategy d={detail} title="Growth opportunities" keys={['swot_opportunities', 'seo', 'campaigns', 'go_to_market', 'plan_30', 'plan_60', 'plan_90', 'kpis']} />}
-          {tab === 'plan' && <Plan d={detail} />}
-          {tab === 'roadmap' && <Roadmap d={detail} />}
+          {tab === 'marketing' && <Strategy d={detail} title={ar ? 'خطة التسويق' : 'Marketing plan'} keys={['positioning', 'usp', 'channels', 'content', 'pricing', 'kpis']} onIssues={() => setTab('issues')} />}
+          {tab === 'growth' && <Strategy d={detail} title={ar ? 'فرص النمو' : 'Growth opportunities'} keys={['seo', 'roadmap', 'kpis']} onIssues={() => setTab('issues')} />}
+          {tab === 'plan' && <Plan d={detail} onUpdate={load} onIssues={() => setTab('issues')} onVisitors={() => setTab('simulation')} />}
+          {tab === 'roadmap' && <Roadmap d={detail} onUpdate={load} onIssues={() => setTab('issues')} onVisitors={() => setTab('simulation')} />}
           {tab === 'retest' && <Retest d={detail} marked={marked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
     </>
-  );
-
-  // A run where a section did not run is not a healthy site: it is a check that barely looked. Never show a
-  // health score or "no problems" for it.
-  const incomplete = detail.pipeline.stages.some(
-    (s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'retest',
   );
 
   return (
     <div className="page">
       <div className="page-head"><div><h1>{detail.application_name}</h1>
         <p><bdi dir="ltr">{detail.target_url}</bdi> · {formatDateTime(detail.started_at)}{detail.is_retest ? (ar ? ' · إعادة اختبار' : ' · re-test') : ''}</p></div><Link to="/analyses">{ar ? 'كل التحليلات' : 'All analyses'}</Link></div>
-      <Story
-        note={ar
-          ? 'كل رقم هنا جاي من الجولة نفسها: مشكلة اتشافت في المتصفح، أو مصدر اتقرا، أو حساب على الأدلة. اللي ما اتعملش بيقول إنه ما اتعملش.'
-          : 'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.'}
-      >
-        {incomplete
-          ? (ar
-            ? <>الجولة دي فحصت جزء من الموقع بس، واللي تحتها مبني على اللي اتحسب فعلًا{found > 0 ? <>، ولقينا مشاكل في الجزء اللي اشتغل</> : null}.</>
-            : <>This run covered part of the site; what follows rests only on what was computed{found > 0 ? `, where ${found} problem${found === 1 ? '' : 's'} were found` : ''}. The rest needs a key or a source, not a verdict on the site.</>)
-          : (ar
-            ? (found === 0
-              ? <>الجولة دي ما سجّلتش مشاكل على الموقع.</>
-              : <>فيه مشاكل على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{healthWord ? <>، وصحة الموقع {healthWord}</> : null}.</>)
-            : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>)}
-      </Story>
-      {(detail.status === 'failed' || failedStage) && <Alert tone="warning"><strong>{ar ? 'الاختبار في المتصفح وقف في النص.' : 'The browser test stopped partway.'}</strong> {ar ? 'اللي اتجمع قبل ما يقف محفوظ تحت زي ما هو، ومفيش حاجة اتزودت من عندنا.' : 'What was collected before it stopped is kept below exactly as it is; nothing was filled in.'} {(ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint) && <strong>{ar ? 'تعملي إيه: ' : 'What to do: '}{ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint}</strong>}</Alert>}
-      <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
-      <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>
-        {ar && !arSection && <p className="an-lead">{TAB_LEAD[tab] ?? ''}</p>}
-        {ar ? (
-          <>
-            {arSection && <ArabicSections section={arSection} />}
-            {tab === 'issues' && <ProblemPictures d={detail} />}
-            {tab === 'summary' && <AskCard id={id} />}
-          </>
-        ) : tabBody}
+      <div className="an-tabs"><Tabs tabs={TABS.map(([i, label]) => ({ id: i, label: ar ? TABS_AR[i] : label }))}
+        active={tab} onChange={setTab} label={ar ? 'أقسام التحليل' : 'Analysis sections'} idPrefix="an" /></div>
+      <div role="tabpanel" id="an-panel" className="an-grid" style={{ marginTop: 'var(--space-4)' }}>
+        {tabBody}
+        <ResearchControl key={detail.analysis_id} d={detail} tab={tab} onUpdate={setDetail} />
+        {ar && tab === 'summary' && <AskCard id={id} />}
       </div>
-      {open && <EvidenceViewer shot={open.shot} before={open.before ?? parentShots} onClose={() => setOpen(null)} />}
+      {open && <EvidenceViewer shot={open.shot} before={open.before} onClose={() => setOpen(null)} />}
     </div>
   );
 }

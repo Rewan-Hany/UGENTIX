@@ -124,14 +124,14 @@ def request_stop(simulation_id: str) -> bool:
     return True
 
 
-def _watch(simulation_id: str, stop: threading.Event, seconds: float, grace: float = 120.0) -> None:
+def _watch(simulation_id: str, stop: threading.Event, seconds: float, grace: float = 120.0, done=None) -> None:
     """A run that has gone well past its own time limit is not going to finish on its own.
 
     The engine stops between steps, so the first thing here is the same stop flag a person would set: the engine
     ends where it is and every step that did not run is marked as not run. If the thread is wedged and never comes
     back, the row is closed anyway after a grace period, so a screen never sits on "running" for ever.
     """
-    if stop.wait(seconds):
+    if (done or stop).wait(seconds) or stop.is_set():
         return  # the run ended before its limit: there is nothing to watch
     stop.set()
     log.warning("run %s went past its time limit; asking it to stop", simulation_id)
@@ -161,6 +161,7 @@ def _watch(simulation_id: str, stop: threading.Event, seconds: float, grace: flo
 
 
 def _run(simulation_id: str) -> None:
+    done = threading.Event()
     db = SessionLocal()
     try:
         sim = db.get(Simulation, simulation_id)
@@ -176,56 +177,101 @@ def _run(simulation_id: str) -> None:
             limit = float((config.get("simulation_settings") or {}).get("timeout_seconds") or 300)
         except (TypeError, ValueError):
             limit = 300.0
-        threading.Thread(target=_watch, args=(simulation_id, stop, limit + 120), daemon=True).start()
-        get_engine().run(config, DbSink(db, sim), stop.is_set)
-        if not stop.is_set() and config.get("market_research", True):
-            from ..routers.intelligence import _market, _steps, _findings
-            from ..models import Application
-            from ai_engine.intelligence import analyse
-            application = db.get(Application, sim.application_id)
-            query = config.get("market_query") or f"{application.application_name} competitors customer needs pricing reviews"
-            evidence, meta = _market(application, query, application.application_name)
+        # Browsing and report generation have separate deadlines.
+        def watch(seconds, phase_done):
+            threading.Thread(target=_watch, args=(simulation_id, stop, seconds),
+                             kwargs={"done": phase_done}, daemon=True).start()
+        watch(limit + 120, done)
+        try:
+            get_engine().run(config, DbSink(db, sim), stop.is_set)
+        finally:
+            done.set()
+        done = threading.Event()
+        watch(420, done)
+        try:
+            if not stop.is_set() and config.get("market_research", True):
+                from ..routers.intelligence import _market, _steps, _findings
+                from ..models import Application
+                from ai_engine.intelligence import analyse
+                application = db.get(Application, sim.application_id)
+                from ai_engine.intelligence.market_rag import domain_of
+                from ai_engine.intelligence.strategy import _compact_evidence
+                host = domain_of(config["target_url"])
+                subject = " ".join(dict.fromkeys([application.application_name, host]))
+                query = config.get("market_query") or f"{subject} competitors customer needs pricing reviews"
+                evidence, meta = _market(query, application.application_name, target_url=config["target_url"])
+                passages = _compact_evidence(evidence, config["target_url"], query)
+                if not stop.is_set() and not any(r["kind"] in ("buyer", "buyer_research") for r in passages):
+                    brand = host.removeprefix("www.").split(".")[0]
+                    follow_up = [f'"{brand}" "my experience" OR "I ordered" OR "I tried" reviews',
+                                 f'"{brand}" customer survey customer preferences case study',
+                                 f'"{brand}" reviews recommendations alternatives site:reddit.com']
+                    retry, extra = _market(query, subject, target_url=config["target_url"],
+                                           independent=True, follow_up=follow_up)
+                    evidence = list({r["id"]: r for r in evidence + retry}.values())
+                    meta = {**(extra if retry else meta), "queries": meta.get("queries", []) + extra.get("queries", []),
+                            "providers": sorted(set(meta.get("providers", []) + extra.get("providers", []))),
+                            "follow_up_status": extra.get("status"),
+                            "sources_read": len({r["url"] for r in evidence if r["verified"]})}
+                summary = dict(sim.report_summary or {})
+                findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
+                steps = _steps(sim)
+                pages = summary.get("pages") or sorted({step["page_url"] for step in steps if step["page_url"]})
+                budget = float((config.get("simulation_settings") or {}).get("plan_budget_hours") or 40)
+                bundle = analyse({"target_url": config["target_url"], "pages": pages, "steps": steps, "findings": findings},
+                                 market_evidence=evidence, market_questions=[query],
+                                 product=application.application_name, budget_hours=budget)
+                bundle["market_request"] = meta
+                bundle["verified_sources"] = len({row["url"] for row in evidence if row["verified"]})
+                summary["intelligence"] = bundle
+                if meta.get("status") != "ok" or not evidence:
+                    summary["incomplete"] = True
+                sim.report_summary = summary
+                flag_modified(sim, "report_summary")
+                db.commit()
+                if not stop.is_set():
+                    from ai_engine.intelligence.strategy import build as build_strategy
+                    bundle["strategy"] = build_strategy(application.application_name, config["target_url"], evidence,
+                                                        findings, bundle["plan"], question=query, should_stop=stop.is_set)
+                    if bundle["strategy"]["status"] != "computed":
+                        summary["incomplete"] = True
+                    sim.report_summary = summary
+                    flag_modified(sim, "report_summary")
+                    db.commit()
+        except Exception:
+            log.exception("Research failed for %s; retaining findings and optimization", simulation_id)
+            db.rollback()
             summary = dict(sim.report_summary or {})
-            findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
-            steps = _steps(sim)
-            # Everything built from the market - customers, the growth plan, the marketing plan - is built on the
-            # sources whose pages were actually opened and read. A snippet from a search engine is a lead, not
-            # evidence, and a claim with no opened page behind it does not reach the reader.
-            opened = [e for e in evidence if e.get("verified")]
-            bundle = analyse({"target_url": config["target_url"], "pages": summary.get("pages") or sorted({s["page_url"] for s in steps if s["page_url"]}), "steps": steps, "findings": findings}, market_evidence=(opened or evidence), product=application.application_name, budget_hours=float(config.get("simulation_settings", {}).get("plan_budget_hours", 40)))
-            by_url = {str(r.get("url")): r for r in evidence if r.get("url")}
-            for row in (bundle.get("evidence") or []):
-                src = by_url.get(str(row.get("url")))
-                if src:
-                    row["verified"] = bool(src.get("verified"))
-                    row["opened_url"] = src.get("opened_url") or ""
-                    row["opened_chars"] = src.get("opened_chars") or 0
-            bundle["market_request"] = meta
-            bundle["verified_sources"] = len(opened)
-            from ai_engine.intelligence.strategy import build as build_strategy
-            names: list[str] = [str(n) for n in (meta.get("egypt_names") or [])]
-            for row in evidence:
-                for name in (row.get("names") or []):
-                    if name not in names:
-                        names.append(name)
-            bundle["names_seen"] = names[:40]
-            from ..routers.intelligence import _section_search
+            bundle = dict(summary.get("intelligence") or {})
+            bundle.setdefault("market_request", {"status": "failed", "sources_read": 0})
+            bundle.setdefault("strategy", {"status": "unavailable", "reason_code": "generation_failed"})
+            if not bundle.get("plan"):
+                from ..routers.intelligence import _findings
+                from ai_engine.intelligence.optimization import build
+                findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
+                try:
+                    budget = float((config.get("simulation_settings") or {}).get("plan_budget_hours") or 40)
+                    bundle["plan"] = build(findings, budget_hours=budget)
+                except Exception:
+                    log.exception("Could not calculate optimization for %s", simulation_id)
+            sim.report_summary = {**summary, "incomplete": True, "intelligence": bundle}
+            db.commit()
+        try:
+            if not stop.is_set():
+                from ..routers.analyses import _app_for, _dossiers, _issues
+                from ai_engine.intelligence.action_writer import write_plan
 
-            def _topup(sections_missing: list[str]) -> list[dict]:
-                """Find and open sources for the sections that came out empty, then use them."""
-                extra = _section_search(application.application_name, sections_missing)
-                if extra:
-                    bundle["section_sources"] = len(extra)
-                return extra
-
-            bundle["strategy"] = build_strategy(application.application_name, config["target_url"],
-                                                (opened or evidence), findings, bundle["plan"], names=names,
-                                                topup=_topup)
-            summary["intelligence"] = bundle
-            if meta.get("status") != "ok" or not evidence or bundle["strategy"]["status"] != "computed":
-                summary["incomplete"] = True
-            sim.report_summary = summary
-            flag_modified(sim, "report_summary")
+                action_plan = write_plan(_dossiers(sim, _issues(db, simulation_id)), _app_for(db, sim).application_name, should_stop=stop.is_set)
+                summary = dict(sim.report_summary or {})
+                if action_plan.get("status") not in ("ready", "no_findings"):
+                    summary["incomplete"] = True
+                sim.report_summary = {**summary, "action_plan": action_plan}
+                db.commit()
+        except Exception:
+            log.exception("Action writer failed for %s; retaining completed report sections", simulation_id)
+            db.rollback()
+            sim.report_summary = {**(sim.report_summary or {}), "incomplete": True,
+                                  "action_plan": {"status": "provider_unavailable", "items": []}}
             db.commit()
         # Re-test loop: when this run was started from an earlier one, compare the two sets of findings and keep
         # the buckets on the summary, so the report can say fixed / unresolved / new / unverified.
@@ -256,6 +302,7 @@ def _run(simulation_id: str) -> None:
         if sim is not None:
             _finish(db, sim, "failed")
     finally:
+        done.set()
         db.close()
         with _LOCK:
             _STOP_FLAGS.pop(simulation_id, None)

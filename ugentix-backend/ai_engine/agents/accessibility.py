@@ -20,7 +20,7 @@ class AccessibilityAgent(BaseAgent):
         walked: set[str] = set()
         history: list[dict] = []
         self.audit_current(audited, walked)
-        for step in range(1, max_pages * 4 + 1):
+        for step in range(1, min(max_pages * 4, int(self.setting("decision_budget", max_pages * 4))) + 1):
             if self.stopped():
                 return
             obs = self.b.observe()

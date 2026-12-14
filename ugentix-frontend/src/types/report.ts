@@ -26,6 +26,7 @@ export interface ReportListItem extends TestingReport {
 
 /** PROPOSED: an issue with the context the list needs. */
 export interface IssueListItem extends DetectedIssue {
+  recommendation?: string | null;
   application_name: string;
 }
 

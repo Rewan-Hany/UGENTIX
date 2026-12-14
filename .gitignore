@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.db
+.ugentix-cache/
+.ugentix-evidence/
 
 # Node
 node_modules/
@@ -17,3 +19,16 @@ dist/
 # OS/editor
 .DS_Store
 *.log
+
+# Local runs and build workspaces
+.ugentix-checkpoints/
+qa-*/
+*.db-wal
+*.db-shm
+launcher-log.txt
+server-log.txt*
+.npm-cache/
+node-compile-cache/
+frontend-build/
+.env.*
+!.env.example

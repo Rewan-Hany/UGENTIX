@@ -385,7 +385,7 @@ def _composed(detail: dict) -> dict:
         score_word = "كويسة" if value >= 80 else ("متوسطة" if value >= 60 else "ضعيفة")
     except (TypeError, ValueError):
         pass
-    score_line = (f"صحة موقع {site} {score_word} على اللي اتحسب في الجولة دي"
+    score_line = (f"صحة موقع {site} {score_word} على الجزء اللي اتحسب بس، لأن أجزاء من الفحص محتاجة مفتاح أو مصدر"
                   if incomplete else f"صحة موقع {site} {score_word} في آخر فحص")
 
     sections.append({
@@ -426,7 +426,7 @@ def _composed(detail: dict) -> dict:
     else:
         sections.append({"key": "customers", "title": SECTION_TITLES["customers"],
                          "intro": "الجولة دي ما حددتش عملاء محتملين.",
-                         "points": [""]})
+                         "points": ["الجزء ده بيحتاج مصادر من السوق، وشغّله تاني لما تكون المصادر متاحة."]})
 
     plan = a.get("plan") or {}
     sc = plan.get("unconstrained") or {}
@@ -459,39 +459,14 @@ def _composed(detail: dict) -> dict:
                          "points": ["الخطة بتتحسب لما يكون فيه مشاكل أو خطوات تسويق مربوطة بأدلة."]})
 
     st = (a.get("strategy") or {})
-    egypt_named = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()][:5]
-    known_names = egypt_named + [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
-    platforms = ("Trustpilot", "Google", "Facebook", "Instagram", "LinkedIn", "YouTube", "TikTok", "Amazon",
-                 "Wikipedia", "WhatsApp", "Telegram", "Edmodo", "Coursera", "edX", "Udemy")
-    raw_rows = []
+    rows = []
     for key, vals in list((st.get("sections") or {}).items()):
-        raw_rows += [str(v.get("text", ""))[:200] for v in (vals or [])[:1]]
-    # A line earns its place by naming something the run can point at. A sentence that names nobody is the filler
-    # she rejected, so it is left out rather than padded in.
-    rows = [r for r in raw_rows
-            if any(name and name in r for name in known_names) or any(p in r for p in platforms)]
-    hedges = {"المصادر مش بتوفر معلومات كفاية عن": "اللي عرفناه عن",
-              "المصادر متوفرة بس مفيش معلومات واضحة عن": "اللي عرفناه عن",
-              "الملفات الحالية مش متضمنة بيانات كفاية عن": "اللي عندنا عن",
-              "البيانات المتاحة مبتوضحة": "اللي عندنا عن"}
-    latin_words = {"SEO": "الظهور في نتائج البحث", "ICP": "العميل المستهدف", "CTA": "الزرار الرئيسي",
-                   "KPI": "مؤشر القياس", "USP": "القيمة المميزة"}
-    actions = ("قارن", "انشر", "اعمل", "أضف", "غيّر", "ابنِ", "اطلب", "راجع", "حدّد", "جهّز", "اكتب", "اختبر")
-    for i, row in enumerate(rows):
-        for hedge, plain in hedges.items():
-            if row.startswith(hedge):
-                row = plain + row[len(hedge):]
-        for latin, arabic in latin_words.items():
-            row = row.replace(latin, arabic)
-        rows[i] = row
-    # Advice without a verb is not advice: keep a line only when it says what to do.
-    rows = [r for r in rows if any(v in r for v in actions)] or rows
+        rows += [str(v.get("text", ""))[:160] for v in (vals or [])[:1]]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
-        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت.",
-        # With named institutions and their steps on the screen, "run it again" would contradict what is shown.
+        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
         "points": (rows[:8] if rows else
-                   []),
+                   ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."]),
     })
 
     mk = a.get("market") or {}
@@ -515,12 +490,6 @@ def _composed(detail: dict) -> dict:
         opened_links = {str(e.get("opened_url") or "") for e in ev_items if e.get("verified") and e.get("opened_url")}
         basis += (f"، واتفتح منهم {_num(len(opened_links))} لينك واتقرا فعلًا" if opened_links
                   else "، ومفيش لينك اتفتح للتحقق")
-        egypt_names = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()]
-        if egypt_names:
-            points += ["منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(egypt_names[:5]) + "."]
-        names_seen = [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
-        if names_seen:
-            points += ["أسماء ظهرت فعلًا في الصفحات اللي اتقرت: " + "، ".join(names_seen[:6]) + "."]
         points += [f"{_conf_word(pct)} في قراية السوق: {basis}. جولة تانية بمصادر أكتر أو فتح لينكات أكتر هيرفعها.",
                    "اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
                    "كل مصدر متسجّل باسمه ولينكه، وتقدري ترجعي له في أي وقت."]
@@ -669,24 +638,6 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
     digest = _digest(detail)
     payload = _from_model(digest) or _composed(detail)
-    # Whoever wrote the plan, the named local competitors go on the marketing screen: they came from pages this
-    # run opened, and a plan that does not name them is the filler she rejected.
-    if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
-        named = [str(n) for n in ((detail.get("analysis") or {}).get("market_request") or {}).get("egypt_names") or []
-                 if str(n).strip()][:5]
-        if named:
-            # One line per named institution, each with something to do this week about that institution. The name
-            # comes from a page this run opened; the action is the comparison that page makes possible.
-            acts = ("قارن مصاريفه وبرامجه بمصاريفك وبرامجك، وانشر صفحة تقول للطالب ليه يختارك.",
-                    "شوف البرنامج اللي هو معروف بيه، وقارنه ببرنامجك، وظبّط صفحة البرنامج عندك على الفرق ده.",
-                    "اعمل صفحة أو منشور يستهدف طلابه الحاليين، وبيّن الفرق في المصاريف والمواعيد.")
-            lines = [f"{name}: {acts[i % len(acts)]}" for i, name in enumerate(named[:3])]
-            line = ("منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا، وكل واحد جنبه خطوة الأسبوع ده: "
-                    + " ".join(lines))
-            for sec in payload["sections"]:
-                if sec.get("key") == "marketing":
-                    sec["points"] = list(sec.get("points") or []) + [line]
-                    break
     if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
         payload["sections"] = [{**sec, "intro": _no_digits(sec.get("intro", "")),
                                 "points": [_no_digits(pt) for pt in (sec.get("points") or [])]}

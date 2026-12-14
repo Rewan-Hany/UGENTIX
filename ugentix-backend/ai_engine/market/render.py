@@ -102,6 +102,7 @@ class _SourceIndex:
 
     def __init__(self) -> None:
         self._numbers: dict[str, RenderedSource] = {}
+        self._counted: set[tuple[str, str]] = set()
 
     def number_for(self, item: Any) -> int:
         url = (item.source_url or "").strip()
@@ -110,10 +111,13 @@ class _SourceIndex:
             source = RenderedSource(number=len(self._numbers) + 1, url=url,
                                     retrieved_at=str(getattr(item, "retrieved_at", "") or ""))
             self._numbers[url] = source
-        if getattr(item, "verified", False):
-            source.verified += 1
-        else:
-            source.inferred += 1
+        key = (url, _item_id(item))
+        if key not in self._counted:
+            self._counted.add(key)
+            if getattr(item, "verified", False):
+                source.verified += 1
+            else:
+                source.inferred += 1
         if not source.retrieved_at:
             source.retrieved_at = str(getattr(item, "retrieved_at", "") or "")
         return source.number
@@ -144,16 +148,11 @@ def _competitor_items(competitor: Any, items: Sequence[Any]) -> list[Any]:
 
 
 def _price_item(price: Any, candidates: Sequence[Any]) -> Any | None:
-    for item in candidates:
-        if getattr(item, "metric", "") != "price":
-            continue
-        if price.amount is None:
-            if item.value is None and (price.plan or "").lower() in (item.claim or "").lower():
-                return item
-            continue
-        if item.value is not None and abs(float(item.value) - float(price.amount)) < 1e-9:
-            return item
-    return None
+    description = " " + price.text().casefold()
+    return next((item for item in candidates
+                 if getattr(item, "metric", "") == "price"
+                 and item.value == price.amount
+                 and (item.claim or "").casefold().endswith(description)), None)
 
 
 def _feature_item(feature: str, candidates: Sequence[Any]) -> Any | None:
@@ -261,7 +260,7 @@ def render_report(report: Any, fmt: str = MARKDOWN, strict: bool = True) -> str:
 
     competitors = list(getattr(report, "competitors", []) or [])
     if competitors:
-        lines.extend(["", heading("Competitors")])
+        lines.extend(["", heading("Vendor pages and published offers")])
         for competitor in competitors:
             candidates = _competitor_items(competitor, usable)
             if not candidates:

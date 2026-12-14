@@ -96,6 +96,7 @@ class ReferenceTests(unittest.TestCase):
         tail = text.split("## Sources", 1)[1]
         self.assertIn("verified", tail)
         self.assertIn("inferred", tail)
+        self.assertEqual(sum(row.verified + row.inferred for row in report.rendered_sources), len(report.evidence))
 
     def test_competitor_prices_and_features_are_referenced(self):
         report, _ = rendered_report(["/pricing"])

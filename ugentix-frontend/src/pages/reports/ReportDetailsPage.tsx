@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../../components/applications/DetailLists';
 import { SeverityBadge, SimulationStatusBadge } from '../../components/applications/StatusBadges';
 import { MetricsTable } from '../../components/simulations/parts';
-import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState } from '../../components/ui';
+import { Alert, Badge, Button, Card, EmptyState, ErrorState, FixBlock, LoadingState } from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { arStep } from '../../i18n/engine';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -312,7 +312,12 @@ export function ReportDetailsPage() {
                         || findingSentence(finding.code ?? '', { ...(finding.params || {}), goal: '' }, true, ''))
                     : (findingSentence(finding.code ?? '', finding.params, false, text(finding.description)) || text(finding.description))}
                 </p>
-                <FindingVisuals issueId={finding.finding_id} />
+                <div className="fv-repair">
+                  <FindingVisuals issueId={finding.finding_id} />
+                  <FixBlock code={finding.code} params={finding.params} ar={ar}
+                    recommendation={(ar && said[finding.finding_id]?.what_to_change) || r.recommendations.find((item) =>
+                      item.issue_id === finding.finding_id || finding.issue_ids?.includes(item.issue_id))?.text} />
+                </div>
                 <details className="ux-details">
                   <summary>{ar ? 'تفاصيل المشكلة' : 'Details'}</summary>
                   {finding.related_agents && finding.related_agents.length > 0 && (
