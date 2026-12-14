@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import init_db
-from .errors import register_error_handlers
+from .errors import ApiError, register_error_handlers
 from .routers import (account, analyses, analysis_arabic, applications, auth, capabilities, intelligence,
                        issue_arabic, market, reports, simulations, tests)
 from .services.runner import recover_interrupted
@@ -205,6 +205,9 @@ def engine_keys_save(payload: dict):
             continue
         value = raw.strip().removeprefix(_KEY_NAMES[name] + "=").strip().strip("\"'")
         value = "".join(value.split()).replace("\ufeff", "").replace("\u200b", "")
+        if value and (not value.isascii() or not value.isprintable() or ":" in value or
+                      any(c in value for c in ('"', "'", "#", ","))):
+            raise ApiError(400, "key_paste", "Paste only the key, with no labels or trailing text.", {"field": name})
         if value:
             wanted[name] = value
     lines = _read_env_lines()

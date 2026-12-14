@@ -83,3 +83,24 @@ def test_save_backup_without_replacing_primary(tmp_path, monkeypatch):
     assert "AIza-second-secret" not in res.text
     assert "GEMINI_API_KEY_2=AIza-second-secret" in path.read_text()
     assert "GEMINI_API_KEY=AIza-existing" in path.read_text()
+
+
+def test_do_not_replace_working_key_with_chat_suffix(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    path.write_text("TAVILY_API_KEY=original")
+    response = TestClient(app).post("/api/engine/keys", json={"tavily": "tvly-sampleXX:ABCD"})
+    assert response.status_code == 400 and response.json()["details"]["field"] == "tavily"
+    assert "tvly-sample" not in response.text
+    assert path.read_text() == "TAVILY_API_KEY=original"
+
+
+def test_search_reports_safe_failure_reasons():
+    from app.routers.intelligence import _provider_problems
+    attempts = [providers.ProviderAttempt("gemini", False, 429, "quota"),
+                providers.ProviderAttempt("gemini_2", False, 400, "API key not valid"),
+                providers.ProviderAttempt("tavily", False, 401, "unauthorized")]
+    assert _provider_problems([Mock(attempts=attempts)]) == {
+        "gemini": "limit", "gemini_2": "rejected", "tavily": "rejected"}

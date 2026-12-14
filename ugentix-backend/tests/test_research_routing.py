@@ -67,3 +67,24 @@ def test_product_retrieval_does_not_infer_customer_profiles(monkeypatch):
     report = market_rag.analyse([{"id": "s", "verified": True, "url": "https://reviews.test/a",
                                   "snippet": "I bought this after my shift."}], target_url="https://school.test")
     assert not report["icps"] and not report["segments"] and report["evidence"]
+
+
+def test_result_passages_and_direct_source_pointers():
+    from ai_engine.intelligence.strategy import _compact_evidence, validate
+    pages = [dict(id=str(i), url=f"https://journal{i}.test/", verified=True,
+                  snippet=f"Research introduction from publisher {i}") for i in range(15)]
+    pages.append(dict(id="result", url=pages[0]["url"], verified=True, snippet="Respondents compare delivery fees."))
+    evidence = _compact_evidence(pages, "https://shop.test/")
+    row = dict(text="Audience", evidence_ids=["result"], quote_id="result", why="Fee comparison",
+               action="Interview buyers", measure="Check preferences", trigger="Purchase", barrier="Delivery cost")
+    checked = validate({"icp": [row, dict(row, quote_id="0")]}, evidence, [])
+    assert len(checked["icp"]) == 1
+    assert checked["icp"][0]["quote"] == pages[-1]["snippet"]
+
+
+def test_review_cannot_invent_sources_or_clear_a_section_with_invalid_rows():
+    from ai_engine.intelligence.strategy import review_sources
+    client = Mock()
+    client.complete_json.return_value = {"icp": [{"text": "claim", "evidence_ids": ["fake"]}], "market": []}
+    draft = {"icp": [{"text": "hypothesis"}], "market": [{"text": "observation"}]}
+    assert review_sources(draft, [], client) == {"market": []}

@@ -95,3 +95,12 @@ def test_section_search_follows_the_actual_site(monkeypatch):
     questions = search.call_args.kwargs["follow_up"]
     assert len(questions) == 2
     assert all("sample.test" in q and "universit" not in q for q in questions)
+
+
+def test_search_planner_uses_catalog_without_private_url_parameters():
+    client = Mock()
+    client.complete_json.return_value = {"queries": ["Evening student reviews", "Evening student reviews", "https://bad.test"]}
+    result = intelligence.audience_queries("Study", TARGET, {"pages": [TARGET + "courses", TARGET + "?token=hidden"]}, [], client)
+    assert result == ["Evening student reviews"]
+    data = client.complete_json.call_args.args[1]
+    assert "/courses" in data and "hidden" not in data

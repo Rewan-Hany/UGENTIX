@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../services/http';
+import { api, HttpError } from '../../services/http';
 import { getServiceErrorMessage } from '../../services/applications';
 import { Alert, Badge, Button, Card, ErrorState, LoadingState, type BadgeTone, Story} from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
@@ -140,7 +140,10 @@ function KeysCard({ ar }: { ar: boolean }) {
       setDraft({});
       setSaved(ar ? 'اتحفظت، والبرنامج بيستخدمها من دلوقتي من غير ما تعيدي التشغيل.' : 'Saved, and the app uses them now without a restart.');
     } catch (e) {
-      setError(getServiceErrorMessage(e));
+      if (e instanceof HttpError && e.error_code === 'key_paste') {
+        const field = LABEL[String(e.details.field)]?.[ar ? 0 : 1];
+        setError(field + (ar ? ' — فيه نص زائد. الصقي المفتاح بس من غير اسم أو توقيت. مفيش تغييرات اتحفظت.' : ' — paste only the key without a label or timestamp. No changes saved.'));
+      } else setError(getServiceErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -174,7 +177,7 @@ function KeysCard({ ar }: { ar: boolean }) {
         ))}
         <div>
           <dt>{ar ? 'بحث السوق' : 'Market search'}</dt>
-          <dd>{search === null ? (ar ? 'مش معروف' : 'unknown') : search ? (ar ? 'شغال' : 'working') : (ar ? 'محتاج مفتاح Tavily' : 'needs a Tavily key')}</dd>
+          <dd>{search === null ? (ar ? 'مش معروف' : 'unknown') : search ? (ar ? 'مضبوط' : 'configured') : (ar ? 'محتاج مفتاح Tavily' : 'needs a Tavily key')}</dd>
         </div>
       </dl>
       <p className="settings-note">{ar
@@ -211,9 +214,8 @@ export function ProvidersPage() {
   const summary = data
     ? (data.available
         ? (ar
-            ? `${pretty(data.active_provider || data.primary)} يستجيب لكل طلب. وإذا بلغ حد المعدل أو نفدت حصته أو تعطّل، يتولى ${pretty(data.fallback)} الأمر تلقائيًا، وتعود الطلبات إلى ${pretty(data.primary)} بعد تعافيه.`
-            : `${pretty(data.active_provider || data.primary)} answers every call. If it is rate-limited, out of quota or failing, `
-              + `${pretty(data.fallback)} takes over automatically, and calls return to ${pretty(data.primary)} once it recovers.`)
+            ? 'بنجرّب المفتاح الاحتياطي لنفس المزوّد قبل الانتقال للمزوّد التالي. وجود المفتاح مش ضمان إن المزوّد قبله أو إن فيه رصيد.'
+            : 'Each provider tries its backup key before switching. A saved key does not guarantee acceptance or remaining quota.')
         : (ar
             ? 'لا يستطيع أي مزوّد الاستجابة الآن. يتوقف الاختبار مع حفظ تقدمه ويُبلَّغ عنه كغير مكتمل، ولا يُختلق شيء.'
             : 'No provider can answer right now. A test stops with its progress saved and is reported as incomplete; nothing is made up.'))

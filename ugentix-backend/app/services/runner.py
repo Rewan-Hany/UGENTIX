@@ -199,7 +199,7 @@ def _run(simulation_id: str) -> None:
                 subject = " ".join(dict.fromkeys([application.application_name, host]))
                 query = config.get("market_query") or f"{subject} competitors customer needs pricing reviews"
                 evidence, meta = research_product(query, application.application_name, config["target_url"],
-                                                  should_stop=stop.is_set)
+                                                  should_stop=stop.is_set, context=sim.report_summary)
                 summary = dict(sim.report_summary or {})
                 findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
                 steps = _steps(sim)

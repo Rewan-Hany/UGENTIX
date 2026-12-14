@@ -318,6 +318,9 @@ function Market({ d }: { d: AnalysisDetail }) {
   const request = a.market_request || {};
   const [filter, setFilter] = useState('all');
   const displayed = rows.filter((e) => filter === 'all' || (filter === 'external' ? !e.first_party : e.first_party));
+  const problems = Object.entries(request.provider_problems || {}).map(([name, reason]) =>
+    name.replace('_2', ' 2') + ' — ' + (reason === 'rejected' ? (ar ? 'المزوّد رفض المفتاح' : 'key rejected') :
+      (ar ? 'حد الاستخدام أو الرصيد' : 'usage limit or quota')));
   const failure = request.status === 'search_unavailable' || request.status === 'unavailable'
     ? (ar ? 'مزوّد البحث على الويب غير متاح. تقدري تضيفي روابط مباشرة في نموذج البحث.' : 'Web search is unavailable. You can enter direct links to sources.')
     : (ar ? 'المحاولة الأخيرة ما رجّعتش نصوص قابلة للقراءة.' : 'The latest attempt did not return readable passages.');
@@ -332,7 +335,10 @@ function Market({ d }: { d: AnalysisDetail }) {
         {arr(request.queries).length > 0 && <details className="ux-details">
           <summary>{ar ? 'عبارات البحث اللي اتنفّذت' : 'Search queries used'}</summary><List items={request.queries} />
         </details>}
-        {(request.status && request.status !== 'not_requested' && !request.sources_read) && <Alert tone="warning">{failure}</Alert>}
+        {(request.status && request.status !== 'not_requested' && !request.sources_read) && <Alert tone="warning">
+          {problems.length ? <>{ar ? 'تعذّر البحث بالمفاتيح دي' : 'Search provider errors'}<List items={problems} />
+            <Link to="/providers">{ar ? 'راجعي المفاتيح' : 'Review keys'}</Link></> : failure}
+        </Alert>}
         {!rows.length && <p>{request.status === 'not_requested'
           ? (ar ? 'الجولة دي كانت لفحص المتصفح. تقدري تعملي بحث السوق من نفس التقرير.' : 'This run was a browser-only check. You can run market research from this report.')
           : (ar ? 'لسه مفيش مصادر اتقرت في التقرير ده.' : 'This report has no retrieved sources yet.')}{' '}
@@ -591,6 +597,7 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
           items.length ? (ar ? 'حدّث خطة العمل' : 'Refresh action plan') : (ar ? 'اكتب خطة العمل من الأدلة' : 'Write a plan from the evidence')}
       </Button>}
       {reason && <Alert tone="warning">{reason}</Alert>}
+      {plan?.refresh_failure && <Alert tone="warning">{ar ? 'تحديث الخطة ما اكتملش. دي آخر خطة محفوظة.' : 'Refresh failed. Showing the last saved plan.'}</Alert>}
       {!items.length && !findings.length && !hasResearch && <>
         <p>{visitorsStopped ? (ar ? 'فيه زوار وقفوا أثناء الفحص، والجزء اللي اتسجّل مفيهوش دليل كفاية لكتابة إصلاح.' :
           'Some visitors stopped during the run. The recorded portion has too little evidence for a repair plan.') :

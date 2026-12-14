@@ -553,7 +553,7 @@ def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depen
             raise ApiError(409, "research_in_progress", "Research is already running for this report.")
         _researching.add(analysis_id)
     try:
-        evidence, metadata = research_product(query, name, target, source_urls=body.source_urls)
+        evidence, metadata = research_product(query, name, target, source_urls=body.source_urls, context=sim.report_summary)
         old_market = intel.get("market") or {}
         saved = old_market.get("evidence") or []
         dedupe = {(str(row.get("url")), str(row.get("snippet"))) for row in saved}
@@ -582,6 +582,8 @@ def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depen
         updated = write_plan(_dossiers(sim, issues), name, intelligence={"market": market, "strategy": strategy},
                              target_url=target) if evidence else None
         db.refresh(sim)
+        if updated and not updated.get("items") and ((sim.report_summary or {}).get("action_plan") or {}).get("items"):
+            updated = {**sim.report_summary["action_plan"], "refresh_failure": updated.get("status")}
         sim.report_summary = {**(sim.report_summary or {}), **({"action_plan": updated} if updated else {}), "intelligence": {
             **_intel(sim), "market": market, "market_request": metadata, "strategy": strategy, "plan": plan or {},
             "verified_sources": len({row["url"] for row in market["evidence"] if row["verified"]}),

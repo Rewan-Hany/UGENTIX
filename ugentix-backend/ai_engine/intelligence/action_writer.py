@@ -25,7 +25,7 @@ def write_plan(dossiers: list[dict], product: str, client=None, should_stop=lamb
     research = {key: sections[key][:2] for key in ("market", "icp", "positioning", "channels", "competitors")
                 if sections.get(key)}
     cited = {ref for rows in research.values() for row in rows for ref in row.get("evidence_ids", [])}
-    evidence = _compact_evidence(sorted(passages, key=lambda e: e.get("id") not in cited), target_url)
+    evidence = _compact_evidence(passages, target_url, preferred=cited, per_page=6)
     sources = {row["id"]: row for row in evidence}
     research = {k: [r for r in rows if r.get("evidence_ids") and set(r["evidence_ids"]) <= sources.keys()]
                 for k, rows in research.items()}
