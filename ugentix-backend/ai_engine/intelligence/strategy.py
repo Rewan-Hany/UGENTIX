@@ -174,6 +174,12 @@ def _competitor_entries(compact) -> list[dict]:
     The writer can leave this section empty when the passages read like a list rather than a comparison. The names
     are in the pages the run opened, so the section is written from them instead of being left out.
     """
+    # A list page names its universities in Arabic prose ("جامعة النيل", "الجامعة الأمريكية") whether or not the name
+    # is one this code already knows, so the phrase itself is read rather than only the names in the table above.
+    phrase = re.compile(r"(?:جامعة|الجامعة|أكاديمية|الأكاديمية|معهد|المعهد)\s+([\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?)")
+    stop = {"الخاصة", "الحكومية", "الأهلية", "الدولية", "المصرية", "في", "من", "على", "التي", "اللي", "مصر",
+            "القاهرة", "الجديدة", "المعتمدة", "الرائدة", "الكبرى", "العالمية", "الأجنبية", "التكنولوجية"}
+
     found: list[tuple[str, dict]] = []
     seen: list[str] = []
     for row in compact:
@@ -187,6 +193,16 @@ def _competitor_entries(compact) -> list[dict]:
             if arabic in blob or re.search(re.escape(latin), blob, flags=re.I):
                 seen.append(arabic)
                 found.append((arabic, row))
+        for match in phrase.finditer(blob):
+            # "جامعة بدر وجامعة النيل" is two names, not one: the capture stops at the conjunction.
+            name = "جامعة " + match.group(1).split(" و")[0].strip()
+            head = match.group(1).strip().split()[0]
+            if head in stop or any(word in stop for word in name.split()[1:2]):
+                continue
+            if name in seen:
+                continue
+            seen.append(name)
+            found.append((name, row))
     entries = []
     for i, (name, row) in enumerate(found[:3]):
         action = _COMPETITOR_ACTIONS[i % len(_COMPETITOR_ACTIONS)]
