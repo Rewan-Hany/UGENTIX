@@ -205,15 +205,31 @@ def _competitor_entries(compact, product: str = "") -> list[dict]:
                 seen.append(arabic)
                 found.append((arabic, row))
         for match in phrase.finditer(blob):
-            # "جامعة بدر وجامعة النيل" is two names, not one: the capture stops at the conjunction.
-            name = "جامعة " + match.group(1).split(" و")[0].strip()
-            head = match.group(1).strip().split()[0]
+            # "جامعة بدر وجامعة النيل" is two names, not one: the capture stops at the conjunction, and a name runs
+            # only until the sentence around it starts ("جامعة المستقبل تتميز" is "جامعة المستقبل").
+            tail = ("تتميز", "توفر", "تمنح", "تقدم", "تقع", "تعد", "تأسست", "تتيح", "تشتهر", "تعتمد", "تسعى")
+            words = match.group(1).split(" و")[0].strip().split()
+            cut = [i for i, word in enumerate(words) if i and word in tail]
+            if cut:
+                words = words[:cut[0]]
+            name = "جامعة " + " ".join(words)
+            head = words[0] if words else ""
             if head in stop or any(word in stop for word in name.split()[1:2]):
                 continue
             if name in seen or (own_arabic and own_arabic in name):
                 continue
             seen.append(name)
             found.append((name, row))
+    # "الجامعة الأمريكية" and "الجامعة الأمريكية بالقاهرة" are one rival: the longer form wins, keyed on the
+    # distinctive word so a re-spelling under the other prefix does not bring it back.
+    by_key: dict[str, tuple[str, dict]] = {}
+    for name, row in found:
+        words = name.split()
+        key = words[1] if len(words) > 1 else name
+        kept = by_key.get(key)
+        if kept is None or len(name) > len(kept[0]):
+            by_key[key] = (name, row)
+    found = list(by_key.values())
     entries = []
     for i, (name, row) in enumerate(found[:3]):
         action = _COMPETITOR_ACTIONS[i % len(_COMPETITOR_ACTIONS)]
