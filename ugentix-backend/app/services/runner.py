@@ -231,8 +231,18 @@ def _run(simulation_id: str) -> None:
                 db.commit()
                 if not stop.is_set():
                     from ai_engine.intelligence.strategy import build as build_strategy
+                    from ..routers.intelligence import _section_search
+
+                    def _topup(missing: list[str]) -> list[dict]:
+                        """Find and open sources for the sections that came out empty, then use them."""
+                        extra = _section_search(application.application_name, missing, config["target_url"])
+                        if extra:
+                            bundle["section_sources"] = len(extra)
+                        return extra
+
                     bundle["strategy"] = build_strategy(application.application_name, config["target_url"], evidence,
-                                                        findings, bundle["plan"], question=query, should_stop=stop.is_set)
+                                                        findings, bundle["plan"], question=query,
+                                                        should_stop=stop.is_set, topup=_topup)
                     if bundle["strategy"]["status"] != "computed":
                         summary["incomplete"] = True
                     sim.report_summary = summary

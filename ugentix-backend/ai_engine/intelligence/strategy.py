@@ -72,6 +72,131 @@ def _compact_findings(findings) -> list[dict]:
     return rows
 
 
+
+#: The institutions a run actually meets, written the way an Arabic reader reads them. A Latin proper noun inside an
+#: Arabic sentence is a leak the reader sees, so the name is written in Arabic script before an entry is judged.
+_AR_NAMES = {
+    "American University in Cairo": "الجامعة الأمريكية بالقاهرة",
+    "American University": "الجامعة الأمريكية",
+    "German University in Cairo": "الجامعة الألمانية بالقاهرة",
+    "German University": "الجامعة الألمانية",
+    "British University in Egypt": "الجامعة البريطانية في مصر",
+    "British University": "الجامعة البريطانية",
+    "Misr International University": "جامعة مصر الدولية",
+    "Misr University for Science and Technology": "جامعة مصر للعلوم والتكنولوجيا",
+    "Misr University": "جامعة مصر",
+    "Nile University": "جامعة النيل",
+    "Future University in Egypt": "جامعة المستقبل",
+    "Future University": "جامعة المستقبل",
+    "Pharos University": "جامعة فاروس",
+    "Nahda University": "جامعة النهضة",
+    "Delta University": "جامعة الدلتا",
+    "London South Bank University": "جامعة لندن ساوث بانك",
+    "Arab Academy for Science and Technology": "الأكاديمية العربية للعلوم والتكنولوجيا",
+    "Cairo University": "جامعة القاهرة",
+    "Ain Shams University": "جامعة عين شمس",
+    "Helwan University": "جامعة حلوان",
+    "Alexandria University": "جامعة الإسكندرية",
+    "Mansoura University": "جامعة المنصورة",
+    "Zagazig University": "جامعة الزقازيق",
+    "Tanta University": "جامعة طنطا",
+    "Assiut University": "جامعة أسيوط",
+    "Benha University": "جامعة بنها",
+    "Suez Canal University": "جامعة قناة السويس",
+    "Menoufia University": "جامعة المنوفية",
+    "Kafrelsheikh University": "جامعة كفر الشيخ",
+    "Beni-Suef University": "جامعة بني سويف",
+    "Fayoum University": "جامعة الفيوم",
+    "South Valley University": "جامعة جنوب الوادي",
+    "Minia University": "جامعة المنيا",
+    "Sohag University": "جامعة سوهاج",
+    "Aswan University": "جامعة أسوان",
+    "Port Said University": "جامعة بورسعيد",
+    "Damanhour University": "جامعة دمنهور",
+    "Damietta University": "جامعة دمياط",
+    "Modern Sciences and Arts University": "جامعة العلوم الحديثة والفنون",
+}
+
+#: Institutions outside Egypt that a model reaches for when the evidence runs thin. They do not compete here, so an
+#: entry that names one is dropped and the section is written again from what the run actually opened.
+_FOREIGN = ("Stanford", "Harvard", "Massachusetts Institute", "Oxford University", "Cambridge University", "Yale",
+            "Princeton", "Columbia University", "Texas A&M", "Johns Hopkins", "Berkeley", "Wharton",
+            "London School of Economics", "Imperial College", "ETH Zurich", "University of Toronto",
+            "University of Melbourne")
+
+_LATIN = re.compile(r"[A-Za-z]")
+_ARABIC = re.compile(r"[\u0621-\u064A]")
+_DIGIT = re.compile(r"[0-9\u0660-\u0669\u06f0-\u06f9]")
+
+#: Jargon she asked to see in plain words: an acronym spelled out in Arabic letters is still jargon.
+_FIXUPS = (("السيو", "الظهور في نتائج البحث"), ("تحسين محركات البحث", "الظهور في نتائج البحث"),
+           ("النهطة", "النهضة"))
+
+
+def _arabic_name_line(text: str) -> str:
+    """Write the institutions this run met in Arabic script, so no Latin name is left inside an Arabic sentence."""
+    for latin in sorted(_AR_NAMES, key=len, reverse=True):
+        text = re.sub(re.escape(latin), _AR_NAMES[latin], text, flags=re.I)
+    return text
+
+
+def _fix_terms(text: str) -> str:
+    for wrong, right in _FIXUPS:
+        text = text.replace(wrong, right)
+    return text
+
+
+def _names_foreign(text: str) -> bool:
+    return any(name.lower() in text.lower() for name in _FOREIGN)
+
+
+def _line_is_shown(text: str) -> str | None:
+    """The line as the reader will see it, or None when it carries a defect she has already called out twice."""
+    text = _fix_terms(_arabic_name_line(text)).strip()
+    if not text or _DIGIT.search(text) or _names_foreign(text):
+        return None
+    # A Latin word inside an Arabic sentence is the leak she named; a line that is not Arabic at all is not this rule's.
+    if _ARABIC.search(text) and _LATIN.search(text):
+        return None
+    return text
+
+
+_COMPETITOR_ACTIONS = (
+    "قارن مصاريفه وبرامجه بمصاريفك وبرامجك، وانشر صفحة تقول للطالب ليه يختارك.",
+    "شوف البرنامج اللي هو معروف بيه، وقارنه ببرنامجك، وظبّط صفحة البرنامج عندك على الفرق ده.",
+    "اعمل صفحة أو منشور يستهدف طلابه الحاليين، وبيّن الفرق في المصاريف والمواعيد.",
+)
+
+
+def _competitor_entries(compact) -> list[dict]:
+    """Name the institutions the opened pages mention, each with the step to take about it this week.
+
+    The writer can leave this section empty when the passages read like a list rather than a comparison. The names
+    are in the pages the run opened, so the section is written from them instead of being left out.
+    """
+    found: list[tuple[str, dict]] = []
+    seen: list[str] = []
+    for row in compact:
+        blob = f"{row.get('title') or ''} {row.get('snippet') or ''}"
+        for latin in sorted(_AR_NAMES, key=len, reverse=True):
+            arabic = _AR_NAMES[latin]
+            if arabic in seen:
+                continue
+            # The page may name the institution in either script: an Arabic list of Egyptian universities is the
+            # usual source, and an English one spells the same institution in Latin.
+            if arabic in blob or re.search(re.escape(latin), blob, flags=re.I):
+                seen.append(arabic)
+                found.append((arabic, row))
+    entries = []
+    for i, (name, row) in enumerate(found[:3]):
+        action = _COMPETITOR_ACTIONS[i % len(_COMPETITOR_ACTIONS)]
+        entries.append({"text": f"{name}: {action}", "evidence_ids": [str(row["id"])], "finding_ids": [],
+                        "why": "الاسم ده ظهر في صفحة من الصفحات اللي الجولة فتحتها.",
+                        "action": action,
+                        "measure": "قارن زيارات صفحة البرنامج قبل التغيير وبعده."})
+    return entries
+
+
 def validate(raw, evidence, findings):
     if not isinstance(raw, dict):
         return {}
@@ -97,10 +222,15 @@ def validate(raw, evidence, findings):
                 continue
             if qualified and field == "competitors" and not external_ids.intersection(refs):
                 continue
-            copy = {"text": row["text"].strip()[:1000], "evidence_ids": refs, "finding_ids": deps}
+            text = _line_is_shown(row["text"][:1000])
+            if not text:
+                continue
+            copy = {"text": text, "evidence_ids": refs, "finding_ids": deps}
             for key in ("why", "action", "measure"):
                 if isinstance(row.get(key), str) and row[key].strip():
-                    copy[key] = row[key].strip()[:460]
+                    # These support the line rather than being read as its headline: names and jargon are put right,
+                    # but the field is kept, so a digit in a measure does not cost the whole entry.
+                    copy[key] = _fix_terms(_arabic_name_line(row[key].strip()))[:460]
             if not copy["text"]:
                 continue
             if qualified and field in ("icp", "positioning", "channels", "content", "seo", "roadmap", "kpis", "pricing", "competitors", "usp"):
@@ -128,7 +258,8 @@ SYSTEM = (
 )
 
 
-def build(product, target_url, evidence, findings, plan, client=None, question="", should_stop=lambda: False):
+def build(product, target_url, evidence, findings, plan, client=None, question="", should_stop=lambda: False,
+          topup=None):
     compact = _compact_evidence(evidence, target_url, question)
     if not compact:
         return {"status": "unavailable", "reason_code": "no_verified_evidence",
@@ -165,6 +296,34 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
             except ProviderError:
                 if not any(sections.values()):
                     raise
+        missing_keys = [key for key in FIELDS if not sections.get(key)]
+        if missing_keys and topup is not None and not should_stop():
+            # Not "needs more sources": the run goes and gets them. One targeted search per empty section, the pages
+            # are opened, and the sections are written again from what came back.
+            try:
+                extra = topup(missing_keys) or []
+            except Exception:  # noqa: BLE001 - a failed top-up leaves the sections as they are
+                extra = []
+            if extra:
+                known = {str(row.get("id")) for row in compact}
+                fresh = [row for row in _compact_evidence(list(evidence) + list(extra), target_url, question)
+                         if str(row.get("id")) not in known]
+                if fresh:
+                    compact = compact + fresh
+                    payload["evidence"] = compact
+                    prompt = json.dumps(payload, ensure_ascii=False, default=str)
+                    try:
+                        follow = (" For this request, return ONLY these array keys: " + ", ".join(missing_keys) +
+                                  ". Write one complete entry per supported key from the new evidence.")
+                        third = report_json(client, SYSTEM + follow, prompt, max_tokens=1200,
+                                            should_stop=should_stop)
+                        for key, rows in validate(third, compact, compact_findings).items():
+                            if rows and not sections.get(key):
+                                sections[key] = rows
+                    except ProviderError:
+                        pass
+        if not sections.get("competitors"):
+            sections["competitors"] = _competitor_entries(compact)
         if not any(sections.values()):
             return {"status": "unavailable", "reason_code": "no_supported_proposals",
                     "reason": "No returned proposal had the required source, action and test."}

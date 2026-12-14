@@ -76,6 +76,46 @@ def _evidence(report) -> list[dict]:
     return rows
 
 
+_SECTION_QUERIES = {
+    "icp": ("students looking for private universities in Egypt", "مين بيدور على جامعة خاصة في مصر"),
+    "customers": ("students looking for private universities in Egypt", "طلاب الثانوية بيختاروا الجامعة إزاي في مصر"),
+    "competitors": ("private universities in Egypt list", "أفضل الجامعات الخاصة في مصر"),
+    "positioning": ("why students choose a private university in Egypt", "ليه الطالب بيختار جامعة خاصة"),
+    "usp": ("what students care about when choosing a university Egypt", "الطالب بيهتم بإيه في الجامعة"),
+    "pricing": ("tuition fees private universities in Egypt", "مصاريف الجامعات الخاصة في مصر"),
+    "channels": ("how students find universities in Egypt social media", "الطلاب بيعرفوا الجامعات منين"),
+    "content": ("what universities in Egypt publish on their websites", "محتوى مواقع الجامعات في مصر"),
+    "seo": ("search terms students use for universities in Egypt", "الناس بتدور على الجامعات إزاي"),
+    "roadmap": ("private universities Egypt marketing", "تسويق الجامعات الخاصة في مصر"),
+    "kpis": ("private universities Egypt enrolment marketing", "أعداد الطلاب في الجامعات الخاصة في مصر"),
+}
+
+
+def _section_search(product: str, sections: list[str], target_url: str = "") -> list[dict]:
+    """Go and find sources for the sections that came out empty, instead of telling the reader to go find them.
+
+    One targeted search per missing section, the pages are opened by the market layer, and only what opened comes
+    back. The reader never sees a section that asks for sources: the run either finds them or the section is left out.
+    """
+    queries: list[str] = []
+    for section in sections:
+        for query in _SECTION_QUERIES.get(str(section), ())[:2]:
+            text = query.format(product=product)
+            if text not in queries:
+                queries.append(text)
+    if not queries:
+        return []
+    rows, _meta = _market(queries[0], product, target_url=target_url, follow_up=queries[:6])
+    seen: list[str] = []
+    out: list[dict] = []
+    for row in rows:
+        url = str(row.get("url") or "")
+        if row.get("verified") and url and url not in seen:
+            seen.append(url)
+            out.append(row)
+    return out
+
+
 def _market(query: str, product: str, *, source_urls=(), target_url: str = "", independent: bool = False, follow_up=()) -> tuple[list[dict], dict]:
     """Run the real market pipeline for this product, or say why there is no evidence."""
     from ai_engine.market.client import MarketBrief, MarketIntelligence

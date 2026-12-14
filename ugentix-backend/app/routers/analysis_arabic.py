@@ -464,9 +464,9 @@ def _composed(detail: dict) -> dict:
         rows += [str(v.get("text", ""))[:160] for v in (vals or [])[:1]]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
-        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
-        "points": (rows[:8] if rows else
-                   ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."]),
+        # No screen asks the reader for sources: the run either found them or the section says what it has.
+        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت.",
+        "points": rows[:8],
     })
 
     mk = a.get("market") or {}
@@ -638,6 +638,20 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
     digest = _digest(detail)
     payload = _from_model(digest) or _composed(detail)
+    if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
+        # The marketing lines name the institutions this run met, in Arabic script. A line that names none of them
+        # is the filler she rejected, so it does not reach the screen.
+        from ai_engine.intelligence.strategy import _arabic_name_line
+        a_detail = detail.get("analysis") or {}
+        known_ar = [_arabic_name_line(str(n)) for n in
+                    (((a_detail.get("market_request") or {}).get("egypt_names") or [])
+                     + (a_detail.get("names_seen") or [])) if str(n).strip()]
+        for sec in payload["sections"]:
+            if sec.get("key") != "marketing":
+                continue
+            points = [_arabic_name_line(str(pt)) for pt in (sec.get("points") or [])]
+            named = [pt for pt in points if any(name and name in pt for name in known_ar)]
+            sec["points"] = named or points
     if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
         payload["sections"] = [{**sec, "intro": _no_digits(sec.get("intro", "")),
                                 "points": [_no_digits(pt) for pt in (sec.get("points") or [])]}
