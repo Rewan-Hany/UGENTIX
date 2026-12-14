@@ -473,6 +473,49 @@ function ShotImage({ shot, caption, zoom }: { shot: Shot; caption: string; zoom?
   );
 }
 
+/**
+ * A question about this run, answered only from what the run recorded. Each answer carries the record it came
+ * from; when nothing recorded covers the question it says so instead of inventing an answer.
+ */
+function AskCard({ id }: { id: string }) {
+  const [q, setQ] = useState('');
+  const [answer, setAnswer] = useState<{ answer: string; sources: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState('');
+  const ask = async () => {
+    if (!q.trim()) return;
+    setBusy(true); setFailed(''); setAnswer(null);
+    try {
+      setAnswer(await analysisService.ask(id, q));
+    } catch { setFailed('مش قادر أجيب جواب دلوقتي. جرّبي تاني.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card padding="lg">
+      <h3 style={{ marginBottom: 6 }}>اسألي عن نتيجة الفحص</h3>
+      <p className="an-muted" style={{ marginBottom: 10 }}>
+        الجواب بيتكوّن من اللي الجولة سجلته بس، وجنب كل جواب السجل اللي جاي منه.
+      </p>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input aria-label="سؤالك عن الفحص" placeholder="مثال: إيه أهم مشكلة في الصفحة الرئيسية؟"
+               value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+        <Button onClick={ask} disabled={busy}>{busy ? 'بيدوّر…' : 'اسألي'}</Button>
+      </div>
+      {failed && <p className="an-muted" style={{ marginTop: 8 }}>{failed}</p>}
+      {answer && (
+        <div style={{ marginTop: 12 }}>
+          <p>{answer.answer}</p>
+          {answer.sources.length > 0 && (
+            <ul className="an-muted" style={{ margin: '6px 0 0 0', paddingInlineStart: 18 }}>
+              {answer.sources.map((s, i) => <li key={i}>{s}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function ProblemPictures({ d }: { d: AnalysisDetail }) {
   const shots = (f: Dossier) => arr((f as { screenshots?: Shot[] }).screenshots);
   const marked = (f: Dossier) => shots(f).filter((x) => (x as { highlighted?: boolean }).highlighted);
@@ -622,6 +665,7 @@ export function AnalysisPage() {
           <>
             {arSection && <ArabicSections section={arSection} />}
             {tab === 'issues' && <ProblemPictures d={detail} />}
+            {tab === 'summary' && <AskCard id={id} />}
           </>
         ) : tabBody}
       </div>
