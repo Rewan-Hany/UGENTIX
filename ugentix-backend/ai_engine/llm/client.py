@@ -413,8 +413,11 @@ class LLMClient:
         if self.available:
             return True
         health = [row.get("health") or {} for row in self.provider_snapshot().get("providers", [])]
+        # Any parked state counts, not only a rate limit: a breaker opened by a burst during the run leaves the
+        # provider just as unusable, and the wait is capped by max_wait either way.
         delays = [row["cooldown_remaining_s"] for row in health
-                  if row.get("state") == "rate_limited" and row.get("cooldown_remaining_s", max_wait + 1) <= max_wait]
+                  if row.get("state") in ("rate_limited", "circuit_open", "unavailable", "quota_exhausted")
+                  and row.get("cooldown_remaining_s", max_wait + 1) <= max_wait]
         if not delays or self.budget_exhausted:
             return False
         deadline = time.monotonic() + min(delays) + 0.4

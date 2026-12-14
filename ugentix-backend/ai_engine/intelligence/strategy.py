@@ -265,11 +265,14 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
         return {"status": "unavailable", "reason_code": "no_verified_evidence",
                 "reason": "No verified market passages were available."}
     try:
+        config = None
         if client is None:
             config = LLMConfig.from_env()
             client = LLMClient(replace(
                 config, timeout_s=min(config.timeout_s, 18), max_retries=0,
-                model={"gemini": "gemini-3.5-flash-lite", "groq": "openai/gpt-oss-20b"}.get(config.provider, config.model),
+                # No pinned model id: a model that is down would park the whole provider and cost the plan, and the
+                # configured model is the one the provider panel reports as healthy.
+                model={"groq": "openai/gpt-oss-20b"}.get(config.provider, config.model),
                 fallback_model="openai/gpt-oss-20b" if config.fallback_provider == "groq" else config.fallback_model,
             ))
         compact_findings = _compact_findings(findings)
@@ -278,7 +281,15 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                    "selected_fixes": [str(x.get("finding_id") or x.get("title") or "")[:80]
                                       for x in (plan or {}).get("selected", [])][:6]}
         prompt = json.dumps(payload, ensure_ascii=False, default=str)
-        raw = report_json(client, SYSTEM, prompt, max_tokens=1550, should_stop=should_stop)
+        try:
+            raw = report_json(client, SYSTEM, prompt, max_tokens=1550, should_stop=should_stop)
+        except ProviderError as first:
+            # The small model this writer prefers can be down while the configured one is up. A model outage must not
+            # cost the reader the whole marketing plan, so the same call is made once on the configured model.
+            if config is None or first.kind not in ("server", "unavailable"):
+                raise
+            client = LLMClient(replace(config, timeout_s=min(config.timeout_s, 30), max_retries=1))
+            raw = report_json(client, SYSTEM, prompt, max_tokens=1550, should_stop=should_stop)
         sections = validate(raw, compact, compact_findings)
         has_marketing = any(sections.get(key) for key in ("positioning", "channels", "content"))
         has_buyer_evidence = any(row["kind"] in {"buyer", "buyer_research"} for row in compact)
