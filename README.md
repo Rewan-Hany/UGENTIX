@@ -16,7 +16,7 @@ pinned: false
 
 **Website testing and market research in one report**
 
-[Quick start](#quick-start) · [Report guide](#reading-a-report) · [Architecture](#architecture) · [Arabic setup](README-WINDOWS-AR.md)
+[الدليل التقني بالعربي](docs/technical-guide.md) · [Quick start](#quick-start) · [Report guide](#reading-a-report) · [Architecture](#architecture) · [Arabic setup](README-WINDOWS-AR.md)
 
 </div>
 
@@ -24,15 +24,18 @@ UGENTIX follows visitors through a website, records where they struggle and conn
 
 > **بالعربي** — دخّلي رابط موقعك وراجعي رحلة كل زائر، وصور المشاكل، ومصادر بحث السوق. اختاري خطة تناسب الوقت المتاح، وبعد تنفيذ الإصلاحات اعملي فحص جديد للمقارنة.
 
-## Public demo deployment
+## How a URL becomes a report
 
-**Railway** ` Deploy this repository as a Docker service using the root Dockerfile. Set a random `SECRET_KEY` of at least 32 characters, `GEMINI_API_KEY`, `GROQ_API_KEY` and `TAVILY_API_KEY` as private service variables. Generate a public domain and check `/api/health`. A restricted trial may block outbound requests. Check [free plan limits](https://docs.railway.com/pricing/free-plan).
+| Stage | Primary path | Result |
+| --- | --- | --- |
+| Observe | Chromium and Playwright, with Gemini or Groq for visitor decisions | Steps, technical findings and available screenshots |
+| Research | Gemini or Groq suggest audience questions. Gemini Search and Tavily retrieve leads | Product passages and independent sources with traceable IDs |
+| Write | Managed Qwen3 on Windows, with eligible cloud keys as backup | Summaries, market analysis, ICP hypotheses, marketing experiments, tasks and chat |
+| Prioritize | Optimization engine | A comparison of selected and deferred fixes under effort limits |
 
-**Render** ` Account verification may require a payment card.
+**Start here** · [Six diagrams](docs/architecture.md) · [Technical handbook in Arabic](docs/technical-guide.md) · [Backend configuration](ugentix-backend/.env.example)
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/merhanmedhat2006-max/ugentix-v2)
-
-Choose the free service and supply the three provider credentials in Render's secret fields. Registration is open. Visitors share the server's API quotas. This configuration accepts one active browser run at a time. Accounts, reports and screenshots use temporary storage and can disappear on sleep or restart. Use a persistent database and durable evidence storage before relying on saved reports.
+A successful browser run can still have limited market evidence. Check source coverage before planning a campaign. Visitor journeys are simulated. They do not measure live traffic.
 
 ## Quick start
 
@@ -49,17 +52,27 @@ python -m playwright install chromium
 cp -n .env.example .env
 ```
 
+### Enable local writing on Windows x64
+
+From the extracted project directory, run the following once in PowerShell. Restart UGENTIX after setup.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-local-writer.ps1
+```
+
+Allow about 3 GB for the model and engine, plus room for Python, Chromium and evidence. Open **Providers** to check that the writer is enabled. It starts on demand. The public download contains source and a built web client. It does not include accounts, private keys, model weights or previous reports.
+
 ### Provider setup
 
 Edit `ugentix-backend/.env` locally. Keep keys on the server. Use a separate random `SECRET_KEY` for each deployment.
 
 | Setting | Purpose |
 | --- | --- |
-| `GEMINI_API_KEY` | Primary visitor and report model |
+| `GEMINI_API_KEY` | Primary cloud model for visitors, query planning and grounded search |
 | `GROQ_API_KEY` + `GROQ_MODEL` | Backup model. Choose an ID available to your account, such as `openai/gpt-oss-20b` |
 | TAVILY_API_KEY | Independent web search for market research |
 | GEMINI_API_KEY_2, GROQ_API_KEY_2, TAVILY_API_KEY_2 | Optional second keys. Each provider tries its own backup before the next provider. Keys on the same quota may be exhausted together. |
-| `UGENTIX_SEARCH_PROVIDERS=tavily,gemini` | Preferred search order |
+| `UGENTIX_SEARCH_PROVIDERS=gemini,tavily` | Explicit two-provider order. The default chain also supports Brave and Serper |
 | `LLM_MODE=require` + `UGENTIX_LLM_FAILOVER=1` | Require model decisions and allow provider switching |
 
 On macOS or Linux, start the bundled UI and API from `ugentix-backend` with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. Open [localhost](http://127.0.0.1:8000) and create an account.
@@ -113,23 +126,26 @@ For focused backend checks, install `pytest` in the virtual environment and run 
 python -m pytest ugentix-backend/tests/test_auto_report.py ugentix-backend/tests/test_intelligence_plan.py ugentix-backend/tests/test_failover.py --import-mode=prepend
 ```
 
+## Deployment
+
+Configure secrets on the service, restrict provider administration and provision persistent storage for both the database and screenshots. A hosted process needs its own model runtime to write locally. It cannot use a teammate’s loopback server. Cloud-only deployments consume provider credits for writing.
+
 **Deployment** · [Docker Compose](DEPLOY.md) · [Hugging Face Spaces](DEPLOY-HF.md) · [API configuration](ugentix-backend/.env.example)
 
 Use a private database and evidence directory. Provider requests can include page content, URLs and observations. Avoid submitting confidential pages. Keep `.env`, logs, browser state, reports and screenshots out of version control.
 
-## Team
-
-Rewan · Merhan · Rowan · Hanaa
-
-
-### Research and backup keys
+## Research and backup keys
 
 The report and market workspace pass verified page excerpts to the language model. Market findings, customer hypotheses and competitor comparisons require an exact external excerpt. Campaigns can cite the product page for an experiment. Action plans link tasks to finding IDs or quoted evidence, including when the browser found no defects. A matching excerpt establishes provenance. The owner still needs to validate the interpretation with real customers.
 
 Each Tavily key has its own cooldown. HTTP 432 and 433 pause the affected key until the next monthly boundary at 00:00 UTC unless the provider specifies a retry interval. A writable .ugentix-cache directory keeps monthly pauses across restarts without storing raw keys. HTTP 429 uses Retry-After or a short backoff. See [Tavily error codes](https://help.tavily.com/articles/8645538886-understanding-http-errors) and [monthly credits](https://help.tavily.com/articles/3116968635-when-do-my-monthly-api-credits-reset).
 
-### Local writing on Windows x64
+### Runtime and verification
 
 Run `./install-local-writer.ps1` in PowerShell from the project folder, then restart Ugentix. The optional installer verifies the SHA-256 hashes of [Qwen3 4B Instruct 2507 Q4_K_M](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) and [llama.cpp for Vulkan](https://github.com/ggml-org/llama.cpp/releases/tag/b13269). Allow about 3 GB of disk space. The model is downloaded separately. Use `-Directory D:\local-ai` to choose a location.
 
 The app starts one loopback-only writer on demand for summaries, report chat, market analysis, customer hypotheses, marketing and action plans. Gemini and Groq plan searches. Gemini grounding and configured search providers such as Tavily retrieve web pages. Browser decisions try the configured cloud keys before the text-only local model. If the local writer cannot serve a request, the app can send the prompt and report excerpts to your configured cloud providers. New searches require connectivity. Set `UGENTIX_LOCAL_WRITER_DIR=off` to disable the local model. Strict mode continues to reject custom local endpoints. The managed writer verifies the model, engine archive, server executable and libraries against the pinned release. Keep engine.zip in the installation folder.
+
+## Team
+
+Rewan · Merhan · Rowan · Hanaa
