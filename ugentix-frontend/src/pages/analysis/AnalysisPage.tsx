@@ -537,6 +537,12 @@ export function AnalysisPage() {
     </>
   );
 
+  // A run where a section did not run is not a healthy site: it is a check that barely looked. Never show a
+  // health score or "no problems" for it.
+  const incomplete = detail.pipeline.stages.some(
+    (s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'retest',
+  );
+
   return (
     <div className="page">
       <div className="page-head"><div><h1>{detail.application_name}</h1>
@@ -546,11 +552,15 @@ export function AnalysisPage() {
           ? 'كل رقم هنا جاي من الجولة نفسها: مشكلة اتشافت في المتصفح، أو مصدر اتقرا، أو حساب على الأدلة. اللي ما اتعملش بيقول إنه ما اتعملش.'
           : 'Every number here comes from the run itself: a problem the browser saw, a source that was read, or a calculation over the evidence. What did not happen says so.'}
       >
-        {ar
-          ? (found === 0
-            ? <>الجولة دي ما سجّلتش مشاكل على الموقع{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}. لو جزء من التحليل ما اكتملش، هتلاقي تحته بالظبط إيه اللي ما اشتغلش.</>
-            : <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>)
-          : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>}
+        {incomplete
+          ? (ar
+            ? <>الفحص ما اكتملش، فمفيش حكم على الموقع هنا. أجزاء منه ما اشتغلتش، واللي تحتها مبني على اللي اتفحص فعلًا بس{found > 0 ? <>، ولقينا {count(found)} مشكلة في الجزء اللي اشتغل</> : null}.</>
+            : <>This check did not finish, so there is no verdict on the site here. Some parts did not run, and what follows rests only on what did{found > 0 ? `, where ${found} problem${found === 1 ? '' : 's'} were found` : ''}.</>)
+          : (ar
+            ? (found === 0
+              ? <>الجولة دي ما سجّلتش مشاكل على الموقع{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
+              : <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>)
+            : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>)}
       </Story>
       {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
       {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report').map((s) => (

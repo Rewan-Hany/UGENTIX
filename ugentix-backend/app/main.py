@@ -1,5 +1,7 @@
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -123,6 +125,91 @@ def engine_providers_reset():
     from ai_engine.llm.manager import shared_registry
     shared_registry().reset()
     return Response(status_code=204)
+
+
+# --- keys from inside the app -------------------------------------------------------------------------------
+# The settings file is written by this endpoint, in the one form the app can always read: UTF-8, no byte-order
+# mark, one KEY=value per line. Nobody has to open a text editor, and no encoding can break the app again.
+_KEY_NAMES = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "tavily": "TAVILY_API_KEY"}
+_ENV_PATH = Path(".env")
+
+
+def _read_env_lines() -> list[str]:
+    from .config import _read_settings_file
+    if not _ENV_PATH.exists():
+        return []
+    return _read_settings_file(_ENV_PATH).replace("\ufeff", "").splitlines()
+
+
+def _mask(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    return f"…{value[-4:]}" if len(value) > 8 else "…"
+
+
+@app.get("/api/engine/keys", tags=["meta"])
+def engine_keys():
+    """Which keys this installation has, without ever returning a key value."""
+    from ai_engine.market.client import MarketIntelligence
+    from ai_engine.llm.manager import manager_from_env
+
+    manager = manager_from_env()
+    snapshot = manager.snapshot()
+    rows = []
+    for name, env_name in _KEY_NAMES.items():
+        value = (os.environ.get(env_name) or "").strip()
+        rows.append({"provider": name, "env": env_name, "present": bool(value), "tail": _mask(value)})
+    providers = {p.get("provider"): p for p in snapshot["providers"]}
+    for row in rows:
+        entry = providers.get(row["provider"]) or {}
+        health = entry.get("health") or {}
+        row["state"] = health.get("state")
+        row["configured"] = entry.get("configured")
+        row["model"] = entry.get("model")
+    market = None
+    try:
+        client = MarketIntelligence()
+        try:
+            market = client.capabilities().search_available
+        finally:
+            client.close()
+    except Exception:  # noqa: BLE001 - the key screen must not fail because the market layer is unhappy
+        market = None
+    return {"keys": rows, "search_available": market, "active_provider": snapshot["active_provider"],
+            "available": snapshot["available"], "file": str(_ENV_PATH.resolve())}
+
+
+@app.post("/api/engine/keys", tags=["meta"])
+def engine_keys_save(payload: dict):
+    """Write the keys the reader pasted, in the app's own format, and use them at once without a restart."""
+    wanted = {k: str(v).strip() for k, v in (payload or {}).items() if k in _KEY_NAMES and str(v).strip()}
+    lines = _read_env_lines()
+    replacing = {_KEY_NAMES[name] for name in wanted}
+    kept: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if key in replacing:
+            continue                       # replaced below, so a key is never written twice
+        kept.append(line)                  # every other key stays exactly as it was
+    for name, value in wanted.items():
+        kept.append(f"{_KEY_NAMES[name]}={value}")
+        os.environ[_KEY_NAMES[name]] = value
+    if not _ENV_PATH.exists():
+        example = Path(".env.example")
+        if example.exists():
+            from .config import _read_settings_file
+            kept = [ln for ln in _read_settings_file(example).splitlines()
+                    if ln.split("=", 1)[0].strip() not in _KEY_NAMES.values()] + kept
+    _ENV_PATH.write_text("\n".join(kept).rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+    try:
+        os.chmod(_ENV_PATH, 0o600)
+    except OSError:
+        pass
+    # A new key means a new provider configuration: the health registry is rebuilt so the next call sees it.
+    from ai_engine.llm.manager import shared_registry
+    shared_registry().reset()
+    return engine_keys()
 
 
 # Single-container deployments (e.g. Hugging Face Spaces, portable Windows exe): serve the built

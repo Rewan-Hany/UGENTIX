@@ -1,4 +1,7 @@
-.skip-link { position: absolute; inset-inline-start: -999px; top: 8px; background: var(--color-navy); color: var(--color-white); padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); z-index: 200; }
+.skip-link { position: fixed; top: 8px; inset-inline-start: 8px; transform: translateY(-200%); background: var(--color-navy); color: var(--color-white); padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); z-index: 200; transition: transform var(--dur-2) var(--ease-out); }
+.skip-link:focus { transform: translateY(0); }
+/* It used to sit at -999px, which is what pushed every page 14px wider than the window in a right-to-left layout:
+   an element parked off the left edge still counts towards the scroll width. */
 .skip-link:focus { inset-inline-start: 8px; }
 
 .logo { display: inline-flex; align-items: center; gap: 2px; min-height: var(--touch-target); }

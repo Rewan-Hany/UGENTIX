@@ -57,6 +57,9 @@ DEFAULT_MODELS = {
 KEY_ENV_NAMES = ("LLM_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
                  "OPENROUTER_API_KEY")
 FALLBACK_KEY_ENV_NAMES = ("GROQ_API_KEY",)
+# Groq's line-up changes, so this is only a starting point: GROQ_MODEL overrides it. One key on its own has to be
+# enough to run, which it is not if the model id is a second thing the reader must know and type correctly.
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 DEFAULT_BASE_URLS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "groq": "https://api.groq.com/openai/v1",
@@ -158,7 +161,7 @@ class LLMConfig:
                    max_retries=max(0, min(8, max_retries)), min_interval_s=max(0.0, min(60.0, min_interval)),
                    failover=failover,
                    fallback_provider=(get("UGENTIX_LLM_FALLBACK", "groq") or "groq").lower(),
-                   fallback_model=get("GROQ_MODEL") or get("LLM_FALLBACK_MODEL"),
+                   fallback_model=get("GROQ_MODEL") or get("LLM_FALLBACK_MODEL") or (DEFAULT_GROQ_MODEL if fallback_key else ""),
                    fallback_api_key=fallback_key,
                    fallback_base_url=get("GROQ_BASE_URL") or get("LLM_FALLBACK_BASE_URL")
                    or DEFAULT_BASE_URLS["groq"],

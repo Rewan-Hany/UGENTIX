@@ -174,7 +174,11 @@ class RealEngine:
         notes: list[str] = []
         agent_failed = False
         if llm.cfg.ready:
-            notes.append(f"LLM-driven run: {llm.cfg.provider}/{llm.cfg.model} chose each agent's next step, and the issue "
+            # Name the provider that actually serves this run: with no Gemini key the fallback carries every call,
+            # and a note that says "gemini" then reads as if something were broken.
+            served = llm.provider_snapshot().get("active_provider") or llm.cfg.provider
+            served_model = llm.provider_snapshot().get("active_model") or llm.cfg.model
+            notes.append(f"LLM-driven run: {served}/{served_model} chose each agent's next step, and the issue "
                          f"analysis, feedback and report text were written by the model. Page measurements (load time, "
                          f"HTTP status, console errors, labels) are collected deterministically; the model interprets them.")
         else:
@@ -240,8 +244,13 @@ class RealEngine:
                     llm_exhausted = True
                     for rest in agents_cfg[idx:]:
                         sink.agent_status(rest["agent_id"], "stopped")
-                    notes.append("the model quota ran out during the run: the visitors still to go were stopped, "
-                                 "and every stage that needed a model reports itself as not run")
+                    snapshot = llm.provider_snapshot()
+                    ran_out = snapshot.get("active_provider") or llm.cfg.provider
+                    other = llm.cfg.fallback_provider if ran_out != llm.cfg.fallback_provider else llm.cfg.provider
+                    notes.append(f"every model provider in the chain stopped answering during the run ({ran_out} "
+                                 f"last): the visitors still to go were stopped, and every stage that needed a model "
+                                 f"reports itself as not run. Add a key for {other} in the app's keys screen and run "
+                                 f"again.")
                     break
                 sink.agent_status(agent_id, "active")
                 persona = persona_for(agent_type, a.get("agent_settings"))

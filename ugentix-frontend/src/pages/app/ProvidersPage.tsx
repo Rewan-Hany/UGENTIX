@@ -1,3 +1,6 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../../services/http';
+import { getServiceErrorMessage } from '../../services/applications';
 import { Alert, Badge, Button, Card, ErrorState, LoadingState, type BadgeTone, Story} from '../../components/ui';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -114,6 +117,94 @@ function ProviderCard({ row, ar }: { row: ProviderRow; ar: boolean }) {
   );
 }
 
+/** The keys, pasted here once. The app writes its own settings file, so nobody edits a file by hand again. */
+function KeysCard({ ar }: { ar: boolean }) {
+  const [rows, setRows] = useState<{ provider: string; present: boolean; tail: string; state?: string; model?: string }[]>([]);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState('');
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState<boolean | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api<{ keys: typeof rows; search_available: boolean | null }>('/engine/keys', { auth: false });
+      setRows(res.keys || []);
+      setSearch(res.search_available ?? null);
+    } catch (e) {
+      setError(getServiceErrorMessage(e));
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const save = async () => {
+    const payload = Object.fromEntries(Object.entries(draft).filter(([, v]) => v.trim()));
+    if (!Object.keys(payload).length) return;
+    setBusy(true); setError(''); setSaved('');
+    try {
+      const res = await api<{ keys: typeof rows; search_available: boolean | null }>('/engine/keys', { method: 'POST', body: payload, auth: false });
+      setRows(res.keys || []);
+      setSearch(res.search_available ?? null);
+      setDraft({});
+      setSaved(ar ? 'اتحفظت، والبرنامج بيستخدمها من دلوقتي من غير ما تعيدي التشغيل.' : 'Saved, and the app uses them now without a restart.');
+    } catch (e) {
+      setError(getServiceErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const LABEL: Record<string, [string, string]> = {
+    gemini: ['Gemini', 'Gemini'], groq: ['Groq', 'Groq'], tavily: ['Tavily (بحث السوق)', 'Tavily (market search)'],
+  };
+  const stateWord = (row: { present: boolean; state?: string }) => {
+    if (!row.present) return ar ? 'مش مضبوط' : 'not set';
+    if (row.state === 'available') return ar ? 'متاح' : 'available';
+    if (row.state) return ar ? 'مضبوط، ومحتاج تجربة' : 'set, not tested yet';
+    return ar ? 'مضبوط' : 'set';
+  };
+
+  return (
+    <Card title={ar ? 'المفاتيح' : 'Keys'}>
+      <p className="settings-note" style={{ marginTop: 0 }}>
+        {ar
+          ? 'حطي المفاتيح هنا مرة واحدة. البرنامج بيكتب ملف الإعدادات بنفسه، فمش محتاجة تفتحي أي ملف ولا تعدّلي أي سطر.'
+          : 'Paste the keys here once. The app writes the settings file itself, so there is no file to open and no line to edit.'}
+      </p>
+      <dl className="info-list">
+        {rows.map((row) => (
+          <div key={row.provider}>
+            <dt>{ar ? LABEL[row.provider]?.[1] : LABEL[row.provider]?.[0]}</dt>
+            <dd>{stateWord(row)}{row.tail ? ` · ${row.tail}` : ''}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>{ar ? 'بحث السوق' : 'Market search'}</dt>
+          <dd>{search === null ? (ar ? 'مش معروف' : 'unknown') : search ? (ar ? 'شغال' : 'working') : (ar ? 'محتاج مفتاح Tavily' : 'needs a Tavily key')}</dd>
+        </div>
+      </dl>
+      {(['gemini', 'groq', 'tavily'] as const).map((name) => (
+        <label key={name} style={{ display: 'block', marginTop: 10 }}>
+          <span className="settings-note">{ar ? LABEL[name][1] : LABEL[name][0]}</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="off"
+            placeholder={ar ? 'الصقي المفتاح هنا' : 'paste the key here'}
+            value={draft[name] ?? ''}
+            onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}
+          />
+        </label>
+      ))}
+      <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Button onClick={save} disabled={busy}>{ar ? 'احفظي المفاتيح' : 'Save keys'}</Button>
+        {saved && <span className="settings-note">{saved}</span>}
+        {error && <span className="settings-note" style={{ color: 'var(--color-danger)' }}>{error}</span>}
+      </div>
+    </Card>
+  );
+}
+
 export function ProvidersPage() {
   const { data, error, loading, reload } = useAsyncData(() => engineService.getProviders(), []);
   const { language } = useLanguage();
@@ -183,6 +274,7 @@ export function ProvidersPage() {
             </details>
           </Card>
           <div className="dash-grid">
+            <KeysCard ar={ar} />
             {data.providers.map((row) => <ProviderCard key={row.provider} row={row} ar={ar} />)}
           </div>
           <Card title="Token use and cost">
