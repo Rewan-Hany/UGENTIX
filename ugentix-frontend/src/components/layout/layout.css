@@ -4,10 +4,12 @@
    an element parked off the left edge still counts towards the scroll width. */
 .skip-link:focus { inset-inline-start: 8px; }
 
-.logo { display: inline-flex; align-items: center; gap: 2px; min-height: var(--touch-target); }
-.logo__mark { height: 2.1rem; width: auto; }
-.logo__word { font-size: 1.65rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1; color: var(--color-navy); margin-inline-start: -1px; }
-.logo--lg .logo__mark { height: 2.8rem; }
+.logo { display: inline-flex; align-items: center; gap: 4px; min-height: var(--touch-target); overflow: visible; max-width: 100%; }
+/* The U of the wordmark used to sit squeezed against the "GENTIX" text at 29px wide and read as a clipped glyph.
+   It now keeps its own box, at a size where the whole letter and its dot are legible in both directions. */
+.logo__mark { height: 2.5rem; width: auto; flex: 0 0 auto; display: block; }
+.logo__word { font-size: 1.55rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1; color: var(--color-navy); margin-inline-start: 0; }
+.logo--lg .logo__mark { height: 3.2rem; }
 .logo--lg .logo__word { font-size: 2.2rem; }
 
 /* Public layout */
