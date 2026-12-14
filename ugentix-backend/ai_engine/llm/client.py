@@ -273,6 +273,25 @@ class LLMClient:
     def provider_snapshot(self) -> dict:
         return self._manager.snapshot()
 
+    def soonest_recovery(self) -> float | None:
+        """Seconds until a configured provider can answer again, or None when one can answer now.
+
+        A free key that hit its per-minute ceiling comes back in under a minute, and a section that comes out empty
+        because of that is a failure the reader sees. The caller waits out the soonest cooldown instead of giving up;
+        a spent daily quota is left alone, so a run never sits on one.
+        """
+        snapshot = self.provider_snapshot()
+        if snapshot.get("available"):
+            return 0.0
+        waits = []
+        for row in snapshot.get("providers") or []:
+            if not row.get("configured"):
+                continue
+            left = (row.get("health") or {}).get("cooldown_remaining_s")
+            if left is not None:
+                waits.append(float(left))
+        return min(waits) if waits else None
+
     def describe(self) -> dict:
         snapshot = self._manager.snapshot()
         return {
