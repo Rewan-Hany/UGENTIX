@@ -30,6 +30,7 @@ from ..deps import current_user
 from ..models import AnalysisArabic, Simulation, User
 from ..services.data import get_sim
 from .analyses import _app_for, _detail, _issues
+from ai_engine.intelligence.strategy import _arabic_name_line
 
 router = APIRouter(prefix="/api", tags=["analyses"])
 log = logging.getLogger("ugentix")
@@ -475,7 +476,9 @@ def _composed(detail: dict) -> dict:
               "الملفات الحالية مش متضمنة بيانات كفاية عن": "اللي عندنا عن",
               "البيانات المتاحة مبتوضحة": "اللي عندنا عن"}
     latin_words = {"SEO": "الظهور في نتائج البحث", "ICP": "العميل المستهدف", "CTA": "الزرار الرئيسي",
-                   "KPI": "مؤشر القياس", "USP": "القيمة المميزة"}
+                   "KPI": "مؤشر القياس", "USP": "القيمة المميزة",
+                   # The acronym spelled out in Arabic letters is still jargon she asked to see in plain words.
+                   "السيو": "الظهور في نتائج البحث", "النهطة": "النهضة"}
     actions = ("قارن", "انشر", "اعمل", "أضف", "غيّر", "ابنِ", "اطلب", "راجع", "حدّد", "جهّز", "اكتب", "اختبر")
     for i, row in enumerate(rows):
         for hedge, plain in hedges.items():
@@ -483,8 +486,11 @@ def _composed(detail: dict) -> dict:
                 row = plain + row[len(hedge):]
         for latin, arabic in latin_words.items():
             row = row.replace(latin, arabic)
-        rows[i] = row
-    # Advice without a verb is not advice: keep a line only when it says what to do.
+        rows[i] = _arabic_name_line(row)
+    # A line that names no institution and cites no opened page is the filler she rejected: keep only lines that
+    # carry a name the run met, and then only when the line says what to do about it.
+    ar_known = [_arabic_name_line(str(n)) for n in known_names if str(n).strip()]
+    rows = [r for r in rows if any(name and name in r for name in ar_known)] or []
     rows = [r for r in rows if any(v in r for v in actions)] or rows
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
@@ -517,7 +523,7 @@ def _composed(detail: dict) -> dict:
                   else "، ومفيش لينك اتفتح للتحقق")
         egypt_names = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()]
         if egypt_names:
-            points += ["منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(egypt_names[:5]) + "."]
+            points += ["منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(_arabic_name_line(n) for n in egypt_names[:5]) + "."]
         names_seen = [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
         if names_seen:
             points += ["أسماء ظهرت فعلًا في الصفحات اللي اتقرت: " + "، ".join(names_seen[:6]) + "."]
@@ -680,13 +686,25 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
             acts = ("قارن مصاريفه وبرامجه بمصاريفك وبرامجك، وانشر صفحة تقول للطالب ليه يختارك.",
                     "شوف البرنامج اللي هو معروف بيه، وقارنه ببرنامجك، وظبّط صفحة البرنامج عندك على الفرق ده.",
                     "اعمل صفحة أو منشور يستهدف طلابه الحاليين، وبيّن الفرق في المصاريف والمواعيد.")
-            lines = [f"{name}: {acts[i % len(acts)]}" for i, name in enumerate(named[:3])]
+            lines = [f"{_arabic_name_line(str(name))}: {acts[i % len(acts)]}" for i, name in enumerate(named[:3])]
             line = ("منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا، وكل واحد جنبه خطوة الأسبوع ده: "
                     + " ".join(lines))
             for sec in payload["sections"]:
                 if sec.get("key") == "marketing":
                     sec["points"] = list(sec.get("points") or []) + [line]
                     break
+    if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
+        # A marketing line that names no institution is the filler she rejected, whoever wrote it: keep the lines
+        # that carry a name from a page this run opened, and leave the rest out.
+        known_ar = [_arabic_name_line(str(n)) for n in
+                    (((detail.get("analysis") or {}).get("market_request") or {}).get("egypt_names") or [])
+                    + ((detail.get("analysis") or {}).get("names_seen") or []) if str(n).strip()]
+        for sec in payload["sections"]:
+            if sec.get("key") != "marketing":
+                continue
+            kept = [pt for pt in (sec.get("points") or []) if any(name and name in pt for name in known_ar)]
+            if kept:
+                sec["points"] = kept
     if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
         payload["sections"] = [{**sec, "intro": _no_digits(sec.get("intro", "")),
                                 "points": [_no_digits(pt) for pt in (sec.get("points") or [])]}

@@ -42,7 +42,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .errors import LLMError, ProviderError
+from .errors import BAD_RESPONSE, LLMError, ProviderError
 from .jsonutil import parse_json_object
 from .manager import FailoverSettings, HealthRegistry, ProviderManager, manager_from_configs
 from .providers import ModelRequest, ModelResponse, ProviderConfig
@@ -373,11 +373,12 @@ class LLMClient:
 
     # --- public API ------------------------------------------------------------------------------------
     def complete(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
-                 temperature: float | None = None, purpose: str = "") -> LLMResult:
+                 temperature: float | None = None, purpose: str = "", json_mode: bool = False,
+                 cache: bool = True) -> LLMResult:
         # The same question, asked again in the same run, is answered from memory: two agents that see the same page
         # state produce the same prompt, and a free key cannot afford to pay for it twice.
         key = None
-        if self.cache_enabled:
+        if cache and self.cache_enabled:
             import hashlib
             key = hashlib.sha256(f"{model or self.cfg.model}\x00{system}\x00{user}\x00{max_tokens}".encode()).hexdigest()
             hit = self._cache.get(key)
@@ -400,7 +401,7 @@ class LLMClient:
             raise LLMError(f"The LLM call budget for this simulation ({self.cfg.max_calls} calls) is used up.")
         self.attempts += 1
         request = ModelRequest(system=system, user=user, model=model, max_tokens=max_tokens,
-                               temperature=temperature)
+                               temperature=temperature, json_mode=json_mode)
         try:
             response = self._manager.complete(request)
         except ProviderError:
@@ -420,8 +421,22 @@ class LLMClient:
 
     def complete_json(self, system: str, user: str, model: str | None = None, max_tokens: int | None = None,
                       temperature: float | None = None, purpose: str = "") -> dict:
-        res = self.complete(system, user, model=model, max_tokens=max_tokens, temperature=temperature,
-                            purpose=purpose)
+        """A JSON object from the model, asked in JSON mode, with one more ask when the reply is prose.
+
+        The provider constrains its output in JSON mode; a reasoning model can still answer around the question.
+        That reply is not worth losing a whole section over, so it is asked once more, without the cache, before
+        the failure is reported.
+        """
+        try:
+            res = self.complete(system, user, model=model, max_tokens=max_tokens, temperature=temperature,
+                                purpose=purpose, json_mode=True)
+            return parse_json_object(res.text)
+        except ProviderError as exc:
+            if exc.kind != BAD_RESPONSE:
+                raise
+        res = self.complete(system, f"{user}\n\nReply with the JSON object only, and nothing else.",
+                            model=model, max_tokens=max_tokens, temperature=temperature, purpose=purpose,
+                            json_mode=True, cache=False)
         return parse_json_object(res.text)
 
     def analysis_json(self, system: str, user: str, purpose: str = "analysis") -> dict:
