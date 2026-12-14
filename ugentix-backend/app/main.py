@@ -197,14 +197,17 @@ def engine_keys():
 def engine_keys_save(payload: dict):
     """Write the keys the reader pasted, in the app's own format, and use them at once without a restart."""
     _require_local_settings()
-    wanted = {k: str(v).strip() for k, v in (payload or {}).items() if k in _KEY_NAMES and str(v).strip()}
+    # Keys are opaque tokens. Ignore paste formatting and leave blank fields unchanged.
+    # The routers already skip identical keys, so duplicates must not block other providers.
+    wanted = {}
+    for name, raw in (payload or {}).items():
+        if name not in _KEY_NAMES or not isinstance(raw, str):
+            continue
+        value = raw.strip().removeprefix(_KEY_NAMES[name] + "=").strip().strip("\"'")
+        value = "".join(value.split()).replace("\ufeff", "").replace("\u200b", "")
+        if value:
+            wanted[name] = value
     lines = _read_env_lines()
-    for name, value in wanted.items():
-        if any(c.isspace() for c in value):
-            raise HTTPException(status_code=400, detail="Invalid key format.")
-        other = name[:-2] if name.endswith("_2") else name + "_2"
-        if value == wanted.get(other, os.getenv(_KEY_NAMES[other])):
-            raise HTTPException(status_code=400, detail="Use a different key for the backup.")
     replacing = {_KEY_NAMES[name] for name in wanted}
     kept: list[str] = []
     for line in lines:

@@ -70,7 +70,13 @@ def test_save_backup_without_replacing_primary(tmp_path, monkeypatch):
     path = tmp_path / ".env"
     path.write_text("GEMINI_API_KEY=AIza-existing\\n")
     client = TestClient(app)
-    assert client.post("/api/engine/keys", json={"gemini_2": "AIza-existing"}).status_code == 400
+    monkeypatch.setenv("GROQ_API_KEY_2", "")
+    saved = client.post("/api/engine/keys", json={
+        "gemini_2": "AIza-existing", "groq_2": "  GROQ_API_KEY_2=gsk_ second\n", "gemini": " "})
+    assert saved.status_code == 200
+    assert "GROQ_API_KEY_2=gsk_second" in path.read_text()
+    assert "GEMINI_API_KEY_2=AIza-existing" in path.read_text()
+    assert "gsk_second" not in saved.text
     res = client.post("/api/engine/keys", json={"gemini_2": "AIza-second-secret"})
     assert res.status_code == 200
     assert "AIza-second-secret" not in res.text
