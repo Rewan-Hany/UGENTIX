@@ -376,7 +376,10 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
             return {"status": "unavailable", "reason_code": "no_supported_proposals",
                     "reason": "No returned proposal had the required source, action and test."}
         return {"status": "computed" if all(sections.get(k) for k in ("icp", "positioning", "channels")) else "partial",
-                "sections": sections, "evidence_considered": len(compact), "evidence_available": len(evidence)}
+                "sections": sections, "evidence_considered": len(compact), "evidence_available": len(evidence),
+                # The pages fetched for the empty sections, so the report can list the ones the plan cites: a
+                # citation the reader cannot open is not evidence.
+                "section_evidence": extra_rows}
     except ProviderError as exc:
         reason = str(exc)
         limited = any(marker in reason for marker in ("rate_limit", "quota_exhausted"))

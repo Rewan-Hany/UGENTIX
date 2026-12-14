@@ -24,3 +24,17 @@ export function formatTime(iso: string | null | undefined): string {
   const locale = document.documentElement.lang === 'ar' ? 'ar-EG' : 'en-US';
   return new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'UTC' });
 }
+
+
+/** A count in Arabic words: the Arabic screens carry no digits, so a number a reader sees is spelled out. */
+const AR_COUNT = ['ولا حاجة', 'واحد', 'اتنين', 'تلاتة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'تمنية', 'تسعة', 'عشرة'];
+
+export function arCount(n: number | null | undefined): string {
+  const v = Math.max(0, Math.floor(Number(n) || 0));
+  if (v <= 10) return AR_COUNT[v];
+  const tens = Math.floor(v / 10) * 10;
+  const words: Record<number, string> = {20: 'عشرين', 30: 'تلاتين', 40: 'أربعين', 50: 'خمسين', 60: 'ستين',
+    70: 'سبعين', 80: 'تمنين', 90: 'تسعين'};
+  if (words[tens]) return v % 10 ? `${words[tens]} و${AR_COUNT[v % 10]}` : words[tens];
+  return 'أكثر من مية';
+}

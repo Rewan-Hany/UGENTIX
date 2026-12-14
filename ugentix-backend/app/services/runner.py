@@ -238,6 +238,14 @@ def _run(simulation_id: str) -> None:
                         extra = _section_search(application.application_name, missing, config["target_url"])
                         if extra:
                             bundle["section_sources"] = len(extra)
+                            # The plan cites these pages, so the report's evidence list has to carry them too: a
+                            # citation the reader cannot open is not evidence.
+                            market_bundle = dict(bundle.get("market") or {})
+                            rows = list(market_bundle.get("evidence") or [])
+                            known = {str(row.get("id")) for row in rows}
+                            rows += [row for row in extra if str(row.get("id")) not in known]
+                            market_bundle["evidence"] = rows
+                            bundle["market"] = market_bundle
                         return extra
 
                     bundle["strategy"] = build_strategy(application.application_name, config["target_url"], evidence,

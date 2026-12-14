@@ -10,7 +10,7 @@ import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { FixBlock } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, arCount } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
@@ -449,7 +449,7 @@ function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: strin
   return (
     <div className="an-grid">
       <Section title={title}>
-        <p>{ar ? `نصوص اتقرت من المصادر: ${evidenceCount}` : `Passages read at source: ${evidenceCount}`}</p>
+        <p>{ar ? `نصوص اتقرت من المصادر: ${arCount(evidenceCount)}` : `Passages read at source: ${evidenceCount}`}</p>
         {!entries.length && <Alert tone="warning">{explanation}{' '}
           <a href="#report-market-research">{ar ? 'حدّثي البحث والخطة' : 'Refresh research and plan'}</a>
         </Alert>}
