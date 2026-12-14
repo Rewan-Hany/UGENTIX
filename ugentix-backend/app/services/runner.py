@@ -209,7 +209,18 @@ def _run(simulation_id: str) -> None:
                     if name not in names:
                         names.append(name)
             bundle["names_seen"] = names[:40]
-            bundle["strategy"] = build_strategy(application.application_name, config["target_url"], (opened or evidence), findings, bundle["plan"], names=names)
+            from ..routers.intelligence import _section_search
+
+            def _topup(sections_missing: list[str]) -> list[dict]:
+                """Find and open sources for the sections that came out empty, then use them."""
+                extra = _section_search(application.application_name, sections_missing)
+                if extra:
+                    bundle["section_sources"] = len(extra)
+                return extra
+
+            bundle["strategy"] = build_strategy(application.application_name, config["target_url"],
+                                                (opened or evidence), findings, bundle["plan"], names=names,
+                                                topup=_topup)
             summary["intelligence"] = bundle
             if meta.get("status") != "ok" or not evidence or bundle["strategy"]["status"] != "computed":
                 summary["incomplete"] = True

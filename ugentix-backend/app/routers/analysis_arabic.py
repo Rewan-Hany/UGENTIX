@@ -385,7 +385,7 @@ def _composed(detail: dict) -> dict:
         score_word = "كويسة" if value >= 80 else ("متوسطة" if value >= 60 else "ضعيفة")
     except (TypeError, ValueError):
         pass
-    score_line = (f"صحة موقع {site} {score_word} على الجزء اللي اتحسب بس، لأن أجزاء من الفحص محتاجة مفتاح أو مصدر"
+    score_line = (f"صحة موقع {site} {score_word} على اللي اتحسب في الجولة دي"
                   if incomplete else f"صحة موقع {site} {score_word} في آخر فحص")
 
     sections.append({
@@ -426,7 +426,7 @@ def _composed(detail: dict) -> dict:
     else:
         sections.append({"key": "customers", "title": SECTION_TITLES["customers"],
                          "intro": "الجولة دي ما حددتش عملاء محتملين.",
-                         "points": ["الجزء ده بيحتاج مصادر من السوق، وشغّله تاني لما تكون المصادر متاحة."]})
+                         "points": [""]})
 
     plan = a.get("plan") or {}
     sc = plan.get("unconstrained") or {}
@@ -488,10 +488,10 @@ def _composed(detail: dict) -> dict:
     rows = [r for r in rows if any(v in r for v in actions)] or rows
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
-        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
+        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت.",
         # With named institutions and their steps on the screen, "run it again" would contradict what is shown.
         "points": (rows[:8] if rows else
-                   ([] if egypt_named else ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."])),
+                   []),
     })
 
     mk = a.get("market") or {}

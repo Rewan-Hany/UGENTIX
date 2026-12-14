@@ -85,7 +85,7 @@ def validate(raw, evidence, findings):
     return result
 
 
-def build(product, target_url, evidence, findings, plan, client=None, names=None):
+def build(product, target_url, evidence, findings, plan, client=None, names=None, topup=None):
     if not evidence:
         return {'status': 'unavailable', 'reason': 'No live market evidence.'}
     try:
@@ -121,6 +121,32 @@ def build(product, target_url, evidence, findings, plan, client=None, names=None
                         sections[key] = value
             except Exception:  # noqa: BLE001 - the first pass stands if the second one fails
                 pass
+        still_missing = [f for f in FIELDS if not sections.get(f)]
+        if still_missing and topup is not None:
+            # Not "needs more sources": go and get them, then write the section from what came back.
+            try:
+                extra = topup(still_missing) or []
+            except Exception:  # noqa: BLE001
+                extra = []
+            if extra:
+                evidence = list(evidence) + list(extra)
+                compact = _compact_evidence(evidence)
+                try:
+                    third = client.complete_json(
+                        'You are a product marketing analyst writing for an Arabic-speaking product owner. Write every '
+                        'text value in simple Egyptian Arabic. Return JSON only. Every key must be a non-empty array of '
+                        'objects with text, evidence_ids, finding_ids. Cite only these evidence ids: '
+                        + ', '.join(str(e['id']) for e in compact[:50]) + '. Keys: ' + ', '.join(still_missing) + '.',
+                        json.dumps({'product': product, 'url': target_url, 'evidence': compact,
+                                    'names_seen_in_sources': named},
+                                   ensure_ascii=False, default=str)[:MAX_PROMPT_CHARS],
+                        max_tokens=1800)
+                    filled = validate(third, compact, _compact_findings(findings))
+                    for key, value in filled.items():
+                        if not sections.get(key) and value:
+                            sections[key] = value
+                except Exception:  # noqa: BLE001
+                    pass
         return {'status': 'computed' if all(sections.values()) else 'partial', 'sections': sections,
                 'evidence_considered': len(compact), 'evidence_available': len(evidence),
                 'limitation': 'Recommendations and ICP hypotheses require customer validation; cited IDs are not proof of entailment.'}
