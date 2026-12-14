@@ -168,7 +168,7 @@ _COMPETITOR_ACTIONS = (
 )
 
 
-def _competitor_entries(compact) -> list[dict]:
+def _competitor_entries(compact, product: str = "") -> list[dict]:
     """Name the institutions the opened pages mention, each with the step to take about it this week.
 
     The writer can leave this section empty when the passages read like a list rather than a comparison. The names
@@ -180,9 +180,15 @@ def _competitor_entries(compact) -> list[dict]:
     stop = {"الخاصة", "الحكومية", "الأهلية", "الدولية", "المصرية", "في", "من", "على", "التي", "اللي", "مصر",
             "القاهرة", "الجديدة", "المعتمدة", "الرائدة", "الكبرى", "العالمية", "الأجنبية", "التكنولوجية"}
 
+    own = str(product or "").casefold()
+    own_words = [w for w in re.findall(r"[a-z]{4,}", own)]
+    own_arabic = "الابتكار" if "innovation" in own else ""
+
     found: list[tuple[str, dict]] = []
     seen: list[str] = []
     for row in compact:
+        if row.get("kind") == "product":
+            continue  # the product's own page is not a competitor
         blob = f"{row.get('title') or ''} {row.get('snippet') or ''}"
         for latin in sorted(_AR_NAMES, key=len, reverse=True):
             arabic = _AR_NAMES[latin]
@@ -191,6 +197,8 @@ def _competitor_entries(compact) -> list[dict]:
             # The page may name the institution in either script: an Arabic list of Egyptian universities is the
             # usual source, and an English one spells the same institution in Latin.
             if arabic in blob or re.search(re.escape(latin), blob, flags=re.I):
+                if (own and (arabic == own or (own_arabic and own_arabic in arabic))):
+                    continue
                 seen.append(arabic)
                 found.append((arabic, row))
         for match in phrase.finditer(blob):
@@ -199,7 +207,7 @@ def _competitor_entries(compact) -> list[dict]:
             head = match.group(1).strip().split()[0]
             if head in stop or any(word in stop for word in name.split()[1:2]):
                 continue
-            if name in seen:
+            if name in seen or (own_arabic and own_arabic in name):
                 continue
             seen.append(name)
             found.append((name, row))
@@ -350,7 +358,7 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                     except ProviderError:
                         pass
         if not sections.get("competitors"):
-            sections["competitors"] = _competitor_entries(compact)
+            sections["competitors"] = _competitor_entries(compact, product)
         if not any(sections.values()):
             return {"status": "unavailable", "reason_code": "no_supported_proposals",
                     "reason": "No returned proposal had the required source, action and test."}
