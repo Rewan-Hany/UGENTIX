@@ -24,6 +24,12 @@ UGENTIX follows visitors through a website, records where they struggle and conn
 
 > **بالعربي** — دخّلي رابط موقعك وراجعي رحلة كل زائر، وصور المشاكل، ومصادر بحث السوق. اختاري خطة تناسب الوقت المتاح، وبعد تنفيذ الإصلاحات اعملي فحص جديد للمقارنة.
 
+## Public demo deployment
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/merhanmedhat2006-max/ugentix-v2)
+
+Choose the free service and supply the three provider credentials in Render's secret fields. Registration is open. Visitors share the server's API quotas. This configuration accepts one active browser run at a time. Accounts, reports and screenshots use temporary storage and can disappear on sleep or restart. Use a persistent database and durable evidence storage before relying on saved reports.
+
 ## Quick start
 
 **Windows** · Download the [latest ZIP](https://github.com/merhanmedhat2006-max/ugentix-v2/archive/refs/heads/main.zip), extract it and open `start-ugentix.bat`. The launcher prepares Python 3.12, the dependencies and Chromium. It creates `ugentix-backend/.env` from the example when missing. Configure it as described below, then start the launcher again. Use the local address printed in the window.

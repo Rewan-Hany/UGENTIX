@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: ugentix-v2
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: UGENTIX_PUBLIC
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: LLM_MODE
+        value: require
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: UGENTIX_LLM_FAILOVER
+        value: "1"
+      - key: UGENTIX_LLM_FALLBACK
+        value: groq
+      - key: UGENTIX_SEARCH_PROVIDERS
+        value: tavily,gemini
+      - key: UGENTIX_STRICT_REAL_DATA
+        value: "1"
+      - key: ALLOW_PRIVATE_TARGETS
+        value: "false"
+      - key: EXPOSE_RESET_TOKEN
+        value: "false"
+      - key: MAX_ACTIVE_SIMULATIONS
+        value: "1"
+      - key: MAX_ACTIVE_SIMULATIONS_PER_USER
+        value: "1"

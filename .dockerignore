@@ -1,0 +1,13 @@
+.git
+**/.env
+**/.env.*
+**/.ugentix-*
+**/*.db*
+**/node_modules
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/frontend_dist
+**/dist
+qa-*
+*.log

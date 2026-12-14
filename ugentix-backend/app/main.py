@@ -3,7 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
@@ -13,11 +13,22 @@ from .routers import (account, analyses, analysis_arabic, applications, auth, ca
                        issue_arabic, market, reports, simulations, tests)
 from .services.runner import recover_interrupted
 
+PUBLIC = os.getenv("UGENTIX_PUBLIC") == "1"
+
+
+def _require_local_settings():
+    if PUBLIC:
+        raise HTTPException(status_code=403, detail="Provider configuration is managed by the host.")
+
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if PUBLIC and (settings.secret_key.startswith("dev-only") or len(settings.secret_key) < 32
+                   or settings.allow_private_targets or settings.expose_reset_token):
+        raise RuntimeError("Invalid public deployment settings")
     init_db()
     n = recover_interrupted()
     if n:
@@ -114,7 +125,7 @@ def engine_providers():
         "available": snapshot["available"], "degraded": snapshot["degraded"],
         "switches": snapshot["switches"], "recoveries": snapshot["recoveries"], "retries": snapshot["retries"],
         "exhausted_calls": snapshot["exhausted_calls"],
-        "providers": snapshot["providers"], "events": snapshot["events"],
+        "providers": snapshot["providers"], "events": [] if PUBLIC else snapshot["events"],
         "settings": snapshot["settings"], "cost": snapshot["cost"], "policy": snapshot["policy"],
     }
 
@@ -122,6 +133,7 @@ def engine_providers():
 @app.post("/api/engine/providers/reset", status_code=204, tags=["meta"])
 def engine_providers_reset():
     """Close every open circuit and clear the event log, so a recovered provider is used immediately again."""
+    _require_local_settings()
     from ai_engine.llm.manager import shared_registry
     shared_registry().reset()
     return Response(status_code=204)
@@ -159,7 +171,7 @@ def engine_keys():
     rows = []
     for name, env_name in _KEY_NAMES.items():
         value = (os.environ.get(env_name) or "").strip()
-        rows.append({"provider": name, "env": env_name, "present": bool(value), "tail": _mask(value)})
+        rows.append({"provider": name, "env": env_name, "present": bool(value), "tail": "" if PUBLIC else _mask(value)})
     providers = {p.get("provider"): p for p in snapshot["providers"]}
     for row in rows:
         entry = providers.get(row["provider"]) or {}
@@ -177,12 +189,13 @@ def engine_keys():
     except Exception:  # noqa: BLE001 - the key screen must not fail because the market layer is unhappy
         market = None
     return {"keys": rows, "search_available": market, "active_provider": snapshot["active_provider"],
-            "available": snapshot["available"], "file": str(_ENV_PATH.resolve())}
+            "available": snapshot["available"], "file": "" if PUBLIC else str(_ENV_PATH.resolve())}
 
 
 @app.post("/api/engine/keys", tags=["meta"])
 def engine_keys_save(payload: dict):
     """Write the keys the reader pasted, in the app's own format, and use them at once without a restart."""
+    _require_local_settings()
     wanted = {k: str(v).strip() for k, v in (payload or {}).items() if k in _KEY_NAMES and str(v).strip()}
     lines = _read_env_lines()
     replacing = {_KEY_NAMES[name] for name in wanted}
@@ -223,7 +236,11 @@ if (_frontend_dist / "index.html").is_file():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        file = _frontend_dist / path if path and (_frontend_dist / path).is_file() else _frontend_dist / "index.html"
+        root = _frontend_dist.resolve()
+        candidate = (root / path).resolve()
+        if not candidate.is_relative_to(root):
+            raise HTTPException(status_code=404)
+        file = candidate if candidate.is_file() else root / "index.html"
         return FileResponse(file)
 else:
     logging.getLogger("ugentix").warning(
