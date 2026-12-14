@@ -439,6 +439,11 @@ const TAB_SECTION: Record<string, string> = {
   market: 'market', competitors: 'competitors',
 };
 
+// What a missing part actually needs, so a gap reads as a next step instead of a failure.
+const NEED_AR: Record<string, string> = {
+  market: 'مصدر بحث', customers: 'مصدر بحث', marketing: 'مصدر بحث', growth: 'مصدر بحث',
+  understand: 'مفتاح', issues: 'مفتاح', evidence: 'مفتاح', plan: 'مفتاح', roadmap: 'مفتاح', report: 'مفتاح',
+};
 const STAGE_AR: Record<string, string> = {
   understand: 'فهم المنتج', test: 'الاختبار في متصفح حقيقي', issues: 'اكتشاف المشاكل', evidence: 'جمع الأدلة',
   market: 'أبحاث السوق', customers: 'تحديد العملاء', marketing: 'خطة التسويق', growth: 'فرص النمو',
@@ -554,25 +559,25 @@ export function AnalysisPage() {
       >
         {incomplete
           ? (ar
-            ? <>الفحص ما اكتملش، فمفيش حكم على الموقع هنا. أجزاء منه ما اشتغلتش، واللي تحتها مبني على اللي اتفحص فعلًا بس{found > 0 ? <>، ولقينا {count(found)} مشكلة في الجزء اللي اشتغل</> : null}.</>
-            : <>This check did not finish, so there is no verdict on the site here. Some parts did not run, and what follows rests only on what did{found > 0 ? `, where ${found} problem${found === 1 ? '' : 's'} were found` : ''}.</>)
+            ? <>الجولة دي فحصت جزء من الموقع بس، واللي تحتها مبني على اللي اتحسب فعلًا{found > 0 ? <>، ولقينا {count(found)} مشكلة في الجزء اللي اشتغل</> : null}. اللي ناقص محتاج مفتاح أو مصدر، مش حكم على الموقع.</>
+            : <>This run covered part of the site; what follows rests only on what was computed{found > 0 ? `, where ${found} problem${found === 1 ? '' : 's'} were found` : ''}. The rest needs a key or a source, not a verdict on the site.</>)
           : (ar
             ? (found === 0
               ? <>الجولة دي ما سجّلتش مشاكل على الموقع{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
               : <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>)
             : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>)}
       </Story>
-      {(detail.status === 'failed' || failedStage) && <Alert tone="error"><strong>The browser test did not finish.</strong> {failedStage?.error || 'Results below are partial.'} {failedStage?.hint && <strong>What to do: {failedStage.hint}</strong>} Everything collected before it stopped is kept below; nothing was filled in.</Alert>}
+      {(detail.status === 'failed' || failedStage) && <Alert tone="warning"><strong>{ar ? 'الاختبار في المتصفح وقف في النص.' : 'The browser test stopped partway.'}</strong> {ar ? 'اللي اتجمع قبل ما يقف محفوظ تحت زي ما هو، ومفيش حاجة اتزودت من عندنا.' : 'What was collected before it stopped is kept below exactly as it is; nothing was filled in.'} {(ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint) && <strong>{ar ? 'تعملي إيه: ' : 'What to do: '}{ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint}</strong>}</Alert>}
       {detail.pipeline.stages.filter((s) => ['unavailable', 'partial', 'failed'].includes(s.status) && s.key !== 'test' && s.key !== 'report').map((s) => (
         <Alert key={s.key} tone="warning">
           <strong>
             {s.status === 'partial'
               ? (ar ? `الجزء ده طلع جزء منه بس: ${STAGE_AR[s.key] ?? s.label}` : `This part came out only partly: ${s.label}`)
-              : (ar ? `جزء من التحليل ما اكتملش: ${STAGE_AR[s.key] ?? s.label}` : `Part of this analysis did not finish: ${s.label}`)}
+              : (ar ? `${STAGE_AR[s.key] ?? s.label}: محتاجة ${NEED_AR[s.key] ?? 'مفتاح أو مصدر'}` : `${s.label}: needs ${s.key === 'market' || s.key === 'marketing' || s.key === 'growth' || s.key === 'customers' ? 'a search source' : 'a key'}`)}
           </strong>{' '}
           {s.status === 'partial'
             ? (ar ? 'اللي موجود جوه الجزء ده مبني على اللي اتقرا فعلًا، والباقي محتاج مصادر أو خطوة زيادة.' : 'What is in that section rests on what was actually read; the rest needs more sources or one more step.')
-            : (ar ? 'ده معناه إن الجزء ده مش موجود في الجولة دي، مش إنه سليم.' : 'That means this part is missing from this run, not that it is fine.')}
+            : (ar ? 'اللي تحتها مبني على اللي اتحسب فعلًا. عشان تكمّل: حط المفتاح من صفحة المزودين، أو أعد الفحص لما المزوّد يرجع.' : 'What is below rests on what was actually computed. To finish it: add the key on the providers page, or run the check again when the provider is back.')}
         </Alert>))}
       <div className="an-tabs"><Tabs tabs={TABS.map(([i, l]) => ({ id: i, label: l }))} active={tab} onChange={setTab} label="Analysis sections" idPrefix="an" /></div>
       <div role="tabpanel" id="an-panel" style={{ marginTop: 'var(--space-4)' }}>

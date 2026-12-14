@@ -67,7 +67,7 @@ CODE_AR = {
     "failed_requests": "طلبات في الصفحة بترجع بخطأ، فجزء منها مش بيوصل للزائر",
     "console_errors": "أخطاء في المتصفح بتوقف أجزاء من الصفحة",
     "review_note": "ملاحظة على جزء من الصفحة محتاج مراجعة",
-    "action_failed": "خطوة الزائر فشلت وما كمّلتش",
+    "action_failed": "خطوة الزائر وقفت قبل ما تكمّل",
     "form_no_validation": "فورم بيقبل بيانات غلط من غير ما ينبّه الزائر",
     "poor_404": "صفحة مش موجودة مش بتقول للزائر يرجع فين",
     "focus_indicator_missing": "اللي بيتنقل بالكيبورد ما بيشوفش هو واقف على إيه",
@@ -244,10 +244,17 @@ def _composed(detail: dict) -> dict:
     high = sum(1 for d in dossiers if d.get("severity") == "high")
     sections: list[dict[str, Any]] = []
 
+    stages = (detail.get("pipeline") or {}).get("stages") or []
+    incomplete = any(str(st.get("status")) in ("unavailable", "partial", "failed") and st.get("key") != "retest"
+                     for st in stages)
+    score = str(health) if health is not None else "—"
+    score_line = (f"موقع {site} واخد {score} من 100 على الجزء اللي اتحسب بس، لأن أجزاء من الفحص محتاجة مفتاح أو مصدر"
+                  if incomplete else f"موقع {site} واخد {score} من 100 في آخر فحص")
+
     sections.append({
         "key": "overview",
         "title": SECTION_TITLES["overview"],
-        "intro": f"موقع {site} واخد {_num(health)} من ١٠٠ في آخر فحص، وفيه {_num(issues)} حاجة بتوقّف الزائر.",
+        "intro": f"{score_line}، وفيه {_num(issues)} حاجة بتوقّف الزائر.",
         "points": [p for p in [
             f"منها {_num(high)} حاجة خطيرة، والباقي بسيط وينفع يتصلح بسرعة." if high else "مفيش مشاكل خطيرة مسجلة في الجولة دي.",
             "الفحص بيمشي على الموقع زي زائر حقيقي، وبيسجّل كل خطوة وقفت في طريقه.",
@@ -320,20 +327,31 @@ def _composed(detail: dict) -> dict:
         rows += [str(v.get("text", ""))[:120] for v in (vals or [])[:1]]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
-        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق ما اكتملتش في الجولة دي.",
+        "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
         "points": ["افتح التفاصيل التقنية تحت لو عايز تشوف مصادر كل جملة." if rows else
                    "شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."],
     })
 
     mk = a.get("market") or {}
-    sources = len(a.get("evidence") or [])
+    ev_items = [e for e in (a.get("evidence") or []) if isinstance(e, dict)]
+    sources = len(ev_items)
     if sources:
+        hosts: list[str] = []
+        for e in ev_items:
+            host = _host(e.get("url"))
+            if host and host not in hosts:
+                hosts.append(host)
+        segs = ((a.get("icp") or {}).get("segments") or [])
+        points = [f"المصادر جاية من {_num(len(hosts))} موقع مختلف، ومنها {', '.join(hosts[:3])}." if hosts else "",
+                  f"المصادر دي بنت منها {_num(len(segs))} صورة مبدئية للعميل اللي بيدور على حاجة زي منتجك." if segs else ""]
+        points += [f"{str(t.get('label') if isinstance(t, dict) else t)[:120]}."
+                   for t in ((mk.get("topics") or [])[:3]) if str(t)]
+        points += ["اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
+                   "كل مصدر مفتوح بغرضه وجنبه لينكه في التفاصيل التقنية تحت."]
         sections.append({
             "key": "market", "title": SECTION_TITLES["market"],
             "intro": f"قرينا {_num(sources)} مصدر عن سوقك، وكل مصدر مفتوح جنبه في التفاصيل التقنية.",
-            "points": [f"{str(t.get('label') if isinstance(t, dict) else t)[:120]}."
-                       for t in ((mk.get("topics") or [])[:3]) if str(t)] +
-                      ["اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة."],
+            "points": [p for p in points if p],
         })
     else:
         sections.append({
