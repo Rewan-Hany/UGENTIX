@@ -50,7 +50,8 @@ class IntelligenceApiTests(unittest.TestCase):
             sub = self.c.post("/api/tests", headers=auth(token), json={
                 "application_id": app_row["application_id"],
                 "test_configuration": {"target_url": app_row["target_url"], "selected_agents": agents,
-                                       "testing_goals": ["Find the contact page"], "simulation_settings": {}}})
+                                       "testing_goals": ["Find the contact page"], "simulation_settings": {},
+                                       "market_research": False}})
             self.assertEqual(sub.status_code, 202, sub.text)
             sim_id = sub.json()["simulation_id"]
             end = time.time() + 15
