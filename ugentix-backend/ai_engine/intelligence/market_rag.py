@@ -33,6 +33,8 @@ def _evidence_rows(items: Sequence[dict]) -> list[dict]:
             "tier": str(item.get("tier") or ""),
             "retrieved_at": str(item.get("retrieved_at") or ""),
             "verified": bool(item.get("verified")),
+            "opened_url": str(item.get("opened_url") or ""),
+            "opened_chars": int(item.get("opened_chars") or 0),
             "confidence": float(item.get("confidence") or 0.0),
         })
     return rows

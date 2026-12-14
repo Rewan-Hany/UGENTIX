@@ -454,15 +454,20 @@ const STAGE_AR: Record<string, string> = {
  * The problems list carries both pictures on each row: the one where the problem shows, and the page as the
  * visitor sees it. Small, but legible, with a caption under each.
  */
-function ShotImage({ shot, caption }: { shot: Shot; caption: string }) {
+function ShotImage({ shot, caption, zoom }: { shot: Shot; caption: string; zoom?: boolean }) {
   const { src, failed } = useShot(shotUrl(shot));
   return (
     <figure style={{ margin: 0 }}>
-      {failed
-        ? <p className="an-muted">الصورة مش متاحة.</p>
-        : src
-          ? <img src={src} alt={caption} style={{ width: '100%', borderRadius: 8, border: '1px solid var(--color-border)' }} />
-          : <p className="an-muted">بتتحمّل…</p>}
+      <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 8,
+                    border: zoom ? '3px solid #d33a3a' : '1px solid var(--color-border)' }}>
+        {failed
+          ? <p className="an-muted" style={{ padding: 8 }}>الصورة مش متاحة.</p>
+          : src
+            ? <img src={src} alt={caption}
+                   style={{ width: '100%', display: 'block', transform: zoom ? 'scale(1.7)' : 'none',
+                            transformOrigin: 'top center' }} />
+            : <p className="an-muted" style={{ padding: 8 }}>بتتحمّل…</p>}
+      </div>
       <figcaption className="an-muted" style={{ fontSize: 12, marginTop: 4 }}>{caption}</figcaption>
     </figure>
   );
@@ -484,8 +489,8 @@ function ProblemPictures({ d }: { d: AnalysisDetail }) {
           <Card key={f.finding_id} padding="md">
             <p style={{ marginBottom: 8 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              {problem && <ShotImage shot={problem} caption="مكان المشكلة في الصفحة" />}
-              {page && <ShotImage shot={page} caption="الصفحة زي ما الزائر شافها" />}
+              {problem && <ShotImage shot={problem} caption="مكان المشكلة (مقرّب ومحدَّد بالإطار الأحمر)" zoom />}
+              {page && <ShotImage shot={page} caption="الصفحة كاملة زي ما الزائر شافها" />}
             </div>
           </Card>
         );

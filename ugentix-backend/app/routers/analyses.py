@@ -358,8 +358,12 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
     icp_rows = (strategy.get("sections") or {}).get("icp") or []
     return {
         "dossiers": _dossiers(sim, issues),
+        # "verified" means the page behind the link was actually opened and read in this run, not that a search
+        # engine mentioned it. The page shows that per source, so it has to survive the trip to the screen.
         "evidence": [{"id": e.get("id"), "url": e.get("url"), "title": e.get("title"),
-                      "retrieved_at": e.get("retrieved_at"), "tier": e.get("tier")} for e in evidence],
+                      "retrieved_at": e.get("retrieved_at"), "tier": e.get("tier"),
+                      "verified": bool(e.get("verified")), "opened_url": e.get("opened_url") or "",
+                      "opened_chars": e.get("opened_chars") or 0} for e in evidence],
         "product_facts": {"pages": ", ".join((summary.get("pages") or [])[:5]),
                           "findings": str(summary.get("finding_count") or 0),
                           "agents": ", ".join((sim.agent_run_status or {}).keys())},

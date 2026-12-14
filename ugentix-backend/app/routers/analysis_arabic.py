@@ -277,6 +277,27 @@ def _confidence(d: dict) -> tuple[int, str, str]:
     return pct, "، ".join(why), raise_it
 
 
+def _plan_confidence(step: dict) -> str:
+    """How sure the plan line is, from what the run actually recorded about that step.
+
+    A step tied to problems the browser saw is stronger than one that only looks reasonable, so the figure comes
+    from the number of defects it closes and the weight the solver gave it. A plan is advice, never a certainty,
+    so it never goes above 90.
+    """
+    covered = len(step.get("defects") or [])
+    pct = 50 + min(25, covered * 8)
+    why = [f"بيغطي {_num(covered)} مشكلة اتشافت" if covered else "مش مربوطة بمشكلة اتشافت في المتصفح"]
+    try:
+        impact = float(step.get("impact"))
+        pct += min(15, round(impact * 15))
+        why.append(f"أهميته {_num(round(impact * 10) / 10)} من ١٠")
+    except (TypeError, ValueError):
+        pass
+    pct = int(max(30, min(90, pct)))
+    tail = "، وتأكيدها بعد التنفيذ بإعادة الفحص هيرفعه" if pct < 80 else ""
+    return f"ثقة {pct}٪: " + "، ".join(why) + tail
+
+
 def _composed(detail: dict) -> dict:
     """The same sections from counts and codes, for when there is no model to ask."""
     a = detail.get("analysis") or {}
@@ -351,7 +372,7 @@ def _composed(detail: dict) -> dict:
             except (TypeError, ValueError):
                 pass
             covered_txt = f"، وبيغطي {_num(covered)} من المشاكل اللي لقيناها" if covered else ""
-            steps.append(f"{kind}{covered_txt}{weight}، وحوالي {step_hours} ساعة.")
+            steps.append(f"{kind}{covered_txt}{weight}، وحوالي {step_hours} ساعة. ({_plan_confidence(x)})")
         sections.append({
             "key": "plan", "title": SECTION_TITLES["plan"],
             "intro": (f"الخطة فيها {_num(len(selected))} "
@@ -390,11 +411,13 @@ def _composed(detail: dict) -> dict:
         points += [f"{str(t.get('label') if isinstance(t, dict) else t)[:120]}."
                    for t in ((mk.get("topics") or [])[:3]) if str(t)]
         verified = sum(1 for e in ev_items if e.get("verified"))
+        opened_hosts = [str(e.get("opened_url") or e.get("url") or "") for e in ev_items if e.get("verified")]
         pct = int(min(80, 45 + min(25, len(hosts) * 3) + (15 if verified else 0)))
         basis = f"{_num(len(hosts))} مواقع مختلفة بتقول نفس الكلام"
-        basis += (f"، و{_num(verified)} مصدر منهم اتفتح واتأكد" if verified
-                  else "، والمصادر اتقرت نصها بس ومفيش لينك اتفتح للتحقق")
-        points += [f"ثقة في قراية السوق {pct}٪: {basis}. جولة تانية بمصادر أكتر أو تحقق من اللينكات هيرفعها.",
+        opened_links = {str(e.get("opened_url") or "") for e in ev_items if e.get("verified") and e.get("opened_url")}
+        basis += (f"، واتفتح منهم {_num(len(opened_links))} لينك واتقرا فعلًا" if opened_links
+                  else "، ومفيش لينك اتفتح للتحقق")
+        points += [f"ثقة في قراية السوق {pct}٪: {basis}. جولة تانية بمصادر أكتر أو فتح لينكات أكتر هيرفعها.",
                    "اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
                    "كل مصدر متسجّل باسمه ولينكه، وتقدري ترجعي له في أي وقت."]
         sections.append({

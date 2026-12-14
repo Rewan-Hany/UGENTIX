@@ -188,10 +188,22 @@ def _run(simulation_id: str) -> None:
             summary = dict(sim.report_summary or {})
             findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
             steps = _steps(sim)
-            bundle = analyse({"target_url": config["target_url"], "pages": summary.get("pages") or sorted({s["page_url"] for s in steps if s["page_url"]}), "steps": steps, "findings": findings}, market_evidence=evidence, product=application.application_name, budget_hours=float(config.get("simulation_settings", {}).get("plan_budget_hours", 40)))
+            # Everything built from the market - customers, the growth plan, the marketing plan - is built on the
+            # sources whose pages were actually opened and read. A snippet from a search engine is a lead, not
+            # evidence, and a claim with no opened page behind it does not reach the reader.
+            opened = [e for e in evidence if e.get("verified")]
+            bundle = analyse({"target_url": config["target_url"], "pages": summary.get("pages") or sorted({s["page_url"] for s in steps if s["page_url"]}), "steps": steps, "findings": findings}, market_evidence=(opened or evidence), product=application.application_name, budget_hours=float(config.get("simulation_settings", {}).get("plan_budget_hours", 40)))
+            by_url = {str(r.get("url")): r for r in evidence if r.get("url")}
+            for row in (bundle.get("evidence") or []):
+                src = by_url.get(str(row.get("url")))
+                if src:
+                    row["verified"] = bool(src.get("verified"))
+                    row["opened_url"] = src.get("opened_url") or ""
+                    row["opened_chars"] = src.get("opened_chars") or 0
             bundle["market_request"] = meta
+            bundle["verified_sources"] = len(opened)
             from ai_engine.intelligence.strategy import build as build_strategy
-            bundle["strategy"] = build_strategy(application.application_name, config["target_url"], evidence, findings, bundle["plan"])
+            bundle["strategy"] = build_strategy(application.application_name, config["target_url"], (opened or evidence), findings, bundle["plan"])
             summary["intelligence"] = bundle
             if meta.get("status") != "ok" or not evidence or bundle["strategy"]["status"] != "computed":
                 summary["incomplete"] = True

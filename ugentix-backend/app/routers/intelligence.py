@@ -58,6 +58,54 @@ def _findings(sim, issues: list[Issue]) -> tuple[list[dict], str]:
 _NOT_A_SOURCE = ("tavily.com", "serper.dev", "brave.com/search")
 
 
+_OPEN_BUDGET_SECONDS = 12.0
+
+
+def _open_sources(rows: list[dict], limit: int = 14) -> tuple[list[dict], dict]:
+    """Open the source links the search returned, so "verified" means the page was actually fetched.
+
+    The search engine's snippet is not evidence that the page exists or says what the snippet says, so every row
+    starts unverified and only becomes verified when this fetch comes back with readable text. The budget is
+    fixed: an unreachable page stays unverified and says so, and the section is built on the rest.
+    """
+    import time
+    import httpx
+
+    seen: dict[str, dict] = {}
+    opened = 0
+    started = time.monotonic()
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; UGENTIX/1.0; +https://iu.edu.eg/)"}
+    with httpx.Client(timeout=6.0, follow_redirects=True, headers=headers) as client:
+        for row in rows:
+            url = str(row.get("url") or "")
+            if url and url in seen:
+                row["verified"] = seen[url]["verified"]
+                row["opened_url"] = seen[url].get("opened_url", "")
+                row["opened_chars"] = seen[url].get("opened_chars", 0)
+                continue
+            row["verified"] = False
+            row["opened_url"] = ""
+            row["opened_chars"] = 0
+            if opened >= limit or time.monotonic() - started > _OPEN_BUDGET_SECONDS:
+                continue
+            if not url.startswith("http"):
+                continue
+            opened += 1
+            try:
+                resp = client.get(url)
+                body = resp.text or ""
+                ok = resp.status_code < 400 and len(body.strip()) > 400
+                row["verified"] = bool(ok)
+                row["opened_url"] = str(resp.url)
+                row["opened_chars"] = len(body)
+            except Exception as exc:  # noqa: BLE001 - an unopened link is a fact, not a crash
+                row["open_error"] = type(exc).__name__
+            seen[url] = {"verified": row["verified"], "opened_url": row["opened_url"],
+                         "opened_chars": row["opened_chars"]}
+    verified = [r for r in rows if r.get("verified")]
+    return rows, {"opened": opened, "verified": len(verified), "sources": len(rows)}
+
+
 def _evidence(report) -> list[dict]:
     """Market evidence in the flat shape the retrieval layer reads, keeping provenance on every row."""
     rows = []
@@ -91,6 +139,7 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
         brief = MarketBrief(product=product, queries=[query, f"{product} customer reviews complaints", f"{product} alternatives features pricing", f"{product} customer needs marketing channels"], max_sources=12)
         report = client.research(brief)
         rows = _evidence(report)
+        rows, opening = _open_sources(rows)
         passes = 1
         # A search that comes back empty is not the end of the section. Ask once more, wider and simpler, before
         # the page is told there is no evidence: the same query can return nothing on one attempt and plenty on
@@ -101,13 +150,15 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
                                 max_sources=20)
             second = client.research(wider)
             second_rows = _evidence(second)
+            second_rows, opening = _open_sources(second_rows)
             passes = 2
             if second_rows:
                 rows, report = second_rows, second
             else:
                 report = second
         meta = {"status": report.status, "sources_read": sum(1 for s in report.sources if s.ok),
-                "queries": report.queries, "notes": report.notes[:4], "passes": passes}
+                "queries": report.queries, "notes": report.notes[:4], "passes": passes,
+                "links_opened": opening.get("opened", 0), "links_verified": opening.get("verified", 0)}
     except SearchUnavailable as exc:
         rows, meta = [], {"status": "unavailable", "reason": "no search provider is configured", "detail": str(exc)[:160]}
     except Exception as exc:
