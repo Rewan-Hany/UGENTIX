@@ -166,7 +166,7 @@ function KeysCard({ ar }: { ar: boolean }) {
       <dl className="info-list">
         {rows.map((row) => (
           <div key={row.provider}>
-            <dt>{ar ? LABEL[row.provider]?.[1] : LABEL[row.provider]?.[0]}</dt>
+            <dt>{ar ? LABEL[row.provider]?.[0] : LABEL[row.provider]?.[1]}</dt>
             <dd>{stateWord(row)}{row.tail ? ` · ${row.tail}` : ''}</dd>
           </div>
         ))}
@@ -177,7 +177,7 @@ function KeysCard({ ar }: { ar: boolean }) {
       </dl>
       {(['gemini', 'groq', 'tavily'] as const).map((name) => (
         <label key={name} style={{ display: 'block', marginTop: 10 }}>
-          <span className="settings-note">{ar ? LABEL[name][1] : LABEL[name][0]}</span>
+          <span className="settings-note">{ar ? LABEL[name][0] : LABEL[name][1]}</span>
           <input
             className="input"
             type="password"

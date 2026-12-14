@@ -90,13 +90,23 @@ function Results({ report, ar }: { report: StoreAnalysis; ar: boolean }) {
       <summary>{ar ? 'تفاصيل البحث' : 'Search details'}</summary>
       <ul>{market.queries.map((query) => <li key={query}><bdi>{query}</bdi></li>)}</ul>
       {market.providers.length > 0 && <p>{ar ? 'مزودو البحث' : 'Search providers'} · {market.providers.join(', ')}</p>}
-      <ul>{market.notes.filter((note) => !note.startsWith('skipped ')).map((note, i) => <li key={i} dir="auto">{note}</li>)}</ul>
+      <ul>{market.notes.filter((note) => !note.startsWith('skipped ')).map((note, i) => {
+        // A note the engine wrote in English is not shown on the Arabic screen: the reader cannot use it, and a
+        // known one is said in Arabic instead.
+        const text = ar ? NOTE_AR[note] : note;
+        return text ? <li key={i} dir="auto">{text}</li> : null;
+      })}</ul>
     </details>
     {report.run_id && <p><Link className="link" to={'/analyses/' + report.run_id}>
       {ar ? 'افتحي تقرير آخر فحص للموقع' : 'Open the latest site audit'}
     </Link></p>}
   </>;
 }
+
+const NOTE_AR: Record<string, string> = {
+  "none of the supplied URLs could be read; see each source's status and reason":
+    'مفيش ولا لينك من اللي اتسلم قدرنا نقراه، وشوفي حالة كل مصدر وسببه.',
+};
 
 export function MarketPage() {
   const { language } = useLanguage();
