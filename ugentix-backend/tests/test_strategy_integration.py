@@ -86,3 +86,12 @@ def test_failed_audience_writer_still_allows_onsite_experiment():
     result = build("Sample", TARGET, [PRODUCT, BUYER], [], {}, client)
     assert result["section_errors"]["icp"] == "provider_limit"
     assert result["sections"]["channels"] and not result["sections"]["icp"]
+
+
+def test_section_search_follows_the_actual_site(monkeypatch):
+    search = Mock(return_value=([PRODUCT], {}))
+    monkeypatch.setattr(intelligence, "_market", search)
+    intelligence._section_search("Sample", ["competitors", "channels"], TARGET)
+    questions = search.call_args.kwargs["follow_up"]
+    assert len(questions) == 2
+    assert all("sample.test" in q and "universit" not in q for q in questions)

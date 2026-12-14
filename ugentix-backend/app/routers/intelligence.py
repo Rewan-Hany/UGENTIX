@@ -4,6 +4,7 @@ Everything returned here is computed from what the run recorded, plus whatever a
 When a dependency or a credential is missing the section says so instead of filling the gap.
 """
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -74,6 +75,21 @@ def _evidence(report) -> list[dict]:
             "confidence": getattr(item, "confidence", 0.0),
         })
     return rows
+
+
+def _section_search(product: str, sections: list[str], target_url: str = "") -> list[dict]:
+    """Search for missing evidence in the submitted site's market."""
+    from ai_engine.market.types import domain_of
+    subject = " ".join(dict.fromkeys([product, domain_of(target_url)]))
+    queries = []
+    if "competitors" in sections:
+        queries.append(f"{subject} direct alternatives comparison similar products or services")
+    if "positioning" in sections or "channels" in sections:
+        queries.append(f"{subject} how customers discover it recommendations reviews")
+    if not queries:
+        return []
+    rows, _ = _market(queries[0], product, target_url=target_url, independent=True, follow_up=queries)
+    return [row for row in rows if row.get("verified")]
 
 
 def _market(query: str, product: str, *, source_urls=(), target_url: str = "", independent: bool = False, follow_up=()) -> tuple[list[dict], dict]:

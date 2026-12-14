@@ -80,6 +80,68 @@ def _compact_findings(findings) -> list[dict]:
     return rows
 
 
+
+#: The institutions a run actually meets, written the way an Arabic reader reads them. A Latin proper noun inside an
+#: Arabic sentence is a leak the reader sees, so the name is written in Arabic script before an entry is judged.
+_AR_NAMES = {
+    "American University in Cairo": "الجامعة الأمريكية بالقاهرة",
+    "American University": "الجامعة الأمريكية",
+    "German University in Cairo": "الجامعة الألمانية بالقاهرة",
+    "German University": "الجامعة الألمانية",
+    "British University in Egypt": "الجامعة البريطانية في مصر",
+    "British University": "الجامعة البريطانية",
+    "Misr International University": "جامعة مصر الدولية",
+    "Misr University for Science and Technology": "جامعة مصر للعلوم والتكنولوجيا",
+    "Misr University": "جامعة مصر",
+    "Nile University": "جامعة النيل",
+    "Future University in Egypt": "جامعة المستقبل",
+    "Future University": "جامعة المستقبل",
+    "Pharos University": "جامعة فاروس",
+    "Nahda University": "جامعة النهضة",
+    "Delta University": "جامعة الدلتا",
+    "London South Bank University": "جامعة لندن ساوث بانك",
+    "Arab Academy for Science and Technology": "الأكاديمية العربية للعلوم والتكنولوجيا",
+    "Cairo University": "جامعة القاهرة",
+    "Ain Shams University": "جامعة عين شمس",
+    "Helwan University": "جامعة حلوان",
+    "Alexandria University": "جامعة الإسكندرية",
+    "Mansoura University": "جامعة المنصورة",
+    "Zagazig University": "جامعة الزقازيق",
+    "Tanta University": "جامعة طنطا",
+    "Assiut University": "جامعة أسيوط",
+    "Benha University": "جامعة بنها",
+    "Suez Canal University": "جامعة قناة السويس",
+    "Menoufia University": "جامعة المنوفية",
+    "Kafrelsheikh University": "جامعة كفر الشيخ",
+    "Beni-Suef University": "جامعة بني سويف",
+    "Fayoum University": "جامعة الفيوم",
+    "South Valley University": "جامعة جنوب الوادي",
+    "Minia University": "جامعة المنيا",
+    "Sohag University": "جامعة سوهاج",
+    "Aswan University": "جامعة أسوان",
+    "Port Said University": "جامعة بورسعيد",
+    "Damanhour University": "جامعة دمنهور",
+    "Damietta University": "جامعة دمياط",
+    "Modern Sciences and Arts University": "جامعة العلوم الحديثة والفنون",
+}
+
+_FIXUPS = (("السيو", "الظهور في نتائج البحث"), ("تحسين محركات البحث", "الظهور في نتائج البحث"),
+           ("النهطة", "النهضة"))
+
+
+def _arabic_name_line(text: str) -> str:
+    """Write the institutions this run met in Arabic script, so no Latin name is left inside an Arabic sentence."""
+    for latin in sorted(_AR_NAMES, key=len, reverse=True):
+        text = re.sub(re.escape(latin), _AR_NAMES[latin], text, flags=re.I)
+    return text
+
+
+def _fix_terms(text: str) -> str:
+    for wrong, right in _FIXUPS:
+        text = text.replace(wrong, right)
+    return text
+
+
 def validate(raw, evidence, findings):
     if not isinstance(raw, dict):
         return {}
@@ -108,7 +170,9 @@ def validate(raw, evidence, findings):
             copy = {"text": row["text"].strip()[:1000], "evidence_ids": refs, "finding_ids": deps}
             for key in ("why", "action", "measure", "trigger", "barrier", "channel", "control", "message"):
                 if isinstance(row.get(key), str) and row[key].strip():
-                    copy[key] = row[key].strip()[:460]
+                    # These support the line rather than being read as its headline: names and jargon are put right,
+                    # but the field is kept, so a digit in a measure does not cost the whole entry.
+                    copy[key] = _fix_terms(_arabic_name_line(row[key].strip()))[:460]
             if not copy["text"]:
                 continue
             if qualified and field in ("icp", "positioning", "channels", "content", "seo", "roadmap", "kpis", "pricing", "competitors", "usp"):
@@ -140,17 +204,22 @@ SYSTEM = (
 )
 
 
-def build(product, target_url, evidence, findings, plan, client=None, question="", should_stop=lambda: False):
+def build(product, target_url, evidence, findings, plan, client=None, question="", should_stop=lambda: False,
+          topup=None):
     compact = _compact_evidence(evidence, target_url, question)
     if not compact:
         return {"status": "unavailable", "reason_code": "no_verified_evidence",
                 "reason": "No verified market passages were available."}
+    extra_rows: list[dict] = []
     try:
+        config = None
         if client is None:
             config = LLMConfig.from_env()
             client = LLMClient(replace(
                 config, timeout_s=min(config.timeout_s, 18), max_retries=0,
-                model={"gemini": "gemini-3.5-flash-lite", "groq": "openai/gpt-oss-20b"}.get(config.provider, config.model),
+                # No pinned model id: a model that is down would park the whole provider and cost the plan, and the
+                # configured model is the one the provider panel reports as healthy.
+                model={"groq": "openai/gpt-oss-20b"}.get(config.provider, config.model),
                 fallback_model="openai/gpt-oss-20b" if config.fallback_provider == "groq" else config.fallback_model,
             ))
         compact_findings = _compact_findings(findings)
@@ -170,6 +239,8 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                                   max_tokens=tokens, should_stop=should_stop)
                 checked = validate(raw, compact, [] if task == "icp" else compact_findings)
                 for key in keys:
+                    if config is not None and checked.get(key):
+                        checked[key] = [r for r in checked[key] if re.search(r"[ء-ي]", r["text"])]
                     if checked.get(key):
                         sections[key] = checked[key]
                 if not any(sections[k] for k in keys):
@@ -199,6 +270,21 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                  "Without buyer evidence propose an on-site test without assuming who the buyers are. "
                  "Then add competitors and content or seo only when supported. Do not return icp.", payload, 1900)
         missing = [key for key in ("positioning", "channels") if not sections[key]]
+        if topup and not sections["competitors"]:
+            missing.append("competitors")
+        if missing and topup and not should_stop() and errors.get("marketing") not in ("provider_limit", "model_unavailable"):
+            try:
+                extra_rows = topup(missing) or []
+            except Exception:
+                extra_rows = []
+            fresh = _compact_evidence(extra_rows, target_url, question)
+            known = {row["id"] for row in compact}
+            fresh = [row for row in fresh if row["id"] not in known][:3]
+            if fresh:
+                compact = compact + fresh
+                payload["evidence"] = compact
+            elif "competitors" in missing:
+                missing.remove("competitors")
         if missing and errors.get("marketing") not in ("provider_limit", "model_unavailable", "stopped"):
             generate("campaign_retry", missing,
                      "Return only " + ", ".join(missing) + ". One concise object per array. Include text, why, "
@@ -211,6 +297,6 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                     "section_errors": errors}
         return {"status": "computed" if all(sections[k] for k in ("icp", "positioning", "channels")) else "partial",
                 "sections": sections, "section_errors": errors,
-                "evidence_considered": len(compact), "evidence_available": len(evidence)}
+                "evidence_considered": len(compact), "evidence_available": len(evidence) + len(extra_rows), "section_evidence": extra_rows}
     except Exception as exc:
         return {"status": "unavailable", "reason_code": "generation_failed", "reason": type(exc).__name__}

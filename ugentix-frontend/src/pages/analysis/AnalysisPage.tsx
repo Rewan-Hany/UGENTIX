@@ -10,7 +10,7 @@ import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { FixBlock } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, arCount } from '../../lib/format';
 
 const TONE: Record<string, BadgeTone> = { done: 'success', running: 'info', partial: 'warning', unavailable: 'warning', failed: 'danger', skipped: 'neutral', pending: 'neutral' };
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
@@ -409,7 +409,7 @@ function Icp({ d }: { d: AnalysisDetail }) {
     <div className="an-grid">
       <Section title={ar ? 'ملف العميل المثالي (ICP)' : 'Ideal customer profile (ICP)'}>
         {search && <div>
-          <p>{ar ? `بحث الجمهور · ${arr(search.queries).length} استعلامات · ${search.pages_read} صفحات خارجية مقروءة`
+          <p>{ar ? `بحث الجمهور · ${arCount(arr(search.queries).length)} استعلامات · ${arCount(search.pages_read)} صفحات خارجية مقروءة`
             : `Audience research · ${arr(search.queries).length} queries · ${search.pages_read} external pages read`}</p>
           {arr(search.queries).length > 0 && <details className="ux-details">
             <summary>{ar ? 'عبارات البحث عن العملاء' : 'Audience queries'} · {arr(search.providers).join(', ')}</summary>
@@ -469,7 +469,7 @@ function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: strin
   return (
     <div className="an-grid">
       <Section title={title}>
-        <p>{ar ? `نصوص اتقرت من المصادر: ${evidenceCount}` : `Passages read at source: ${evidenceCount}`}</p>
+        <p>{ar ? `نصوص اتقرت من المصادر: ${arCount(evidenceCount)}` : `Passages read at source: ${evidenceCount}`}</p>
         {retained && <Alert tone="warning">{ar ? 'بعض المقترحات محفوظة من البحث السابق لأن التحديث لم يستبدلها.' : 'Some proposals were retained from the previous search.'}</Alert>}
         {keys.includes('channels') && entries.length > 0 && !entries.some(([k]) => k === 'channels') &&
           <Alert tone="warning">{ar ? 'الخطة جزئية. مفيش تجربة قناة مكتملة ومدعومة بمصدر.' : 'Partial plan. No supported acquisition experiment was returned.'}</Alert>}
