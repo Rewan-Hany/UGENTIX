@@ -26,6 +26,10 @@ UGENTIX follows visitors through a website, records where they struggle and conn
 
 ## Public demo deployment
 
+**Railway** ` Deploy this repository as a Docker service using the root Dockerfile. Set a random `SECRET_KEY` of at least 32 characters, `GEMINI_API_KEY`, `GROQ_API_KEY` and `TAVILY_API_KEY` as private service variables. Generate a public domain and check `/api/health`. A restricted trial may block outbound requests. Check [free plan limits](https://docs.railway.com/pricing/free-plan).
+
+**Render** ` Account verification may require a payment card.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/merhanmedhat2006-max/ugentix-v2)
 
 Choose the free service and supply the three provider credentials in Render's secret fields. Registration is open. Visitors share the server's API quotas. This configuration accepts one active browser run at a time. Accounts, reports and screenshots use temporary storage and can disappear on sleep or restart. Use a persistent database and durable evidence storage before relying on saved reports.

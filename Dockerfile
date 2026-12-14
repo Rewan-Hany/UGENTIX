@@ -12,6 +12,11 @@ RUN npm run build
 
 FROM python:3.12-slim
 
+# Hosted defaults. Supply SECRET_KEY and provider credentials as service variables.
+ENV UGENTIX_PUBLIC=1 MAX_ACTIVE_SIMULATIONS=1 MAX_ACTIVE_SIMULATIONS_PER_USER=1
+ENV LLM_MODE=require UGENTIX_LLM_FAILOVER=1 UGENTIX_STRICT_REAL_DATA=1
+ENV LLM_PROVIDER=gemini GROQ_MODEL=openai/gpt-oss-20b UGENTIX_SEARCH_PROVIDERS=tavily,gemini
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -52,4 +57,4 @@ WORKDIR /app/ugentix-backend
 EXPOSE 7860
 
 ENTRYPOINT ["tini", "--"]
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-7860}\""]
