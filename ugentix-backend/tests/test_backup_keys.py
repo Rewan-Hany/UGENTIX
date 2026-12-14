@@ -104,3 +104,18 @@ def test_search_reports_safe_failure_reasons():
                 providers.ProviderAttempt("tavily", False, 401, "unauthorized")]
     assert _provider_problems([Mock(attempts=attempts)]) == {
         "gemini": "limit", "gemini_2": "rejected", "tavily": "rejected"}
+
+
+def test_groq_json_mode_always_includes_instruction_and_invalid_input_does_not_park_keys():
+    from ai_engine.llm.errors import INVALID_REQUEST
+    manager = manager_from_env({"GROQ_API_KEY": "gsk_test", "GROQ_API_KEY_2": "gsk_other"})
+    manager.registry = HealthRegistry()
+    request = ModelRequest(system="اكتب خطة", user="سؤال", json_mode=True)
+    for name in ("groq", "groq_2"):
+        provider = manager.by_name[name]
+        payload = provider.build_payload(request)
+        assert "JSON" in payload["messages"][0]["content"]
+        assert payload["response_format"]["type"] == "json_object"
+        manager._mark_failure(provider, ProviderError(name, INVALID_REQUEST, "request-specific"))
+        assert manager._usable(provider)
+    assert request.system == "اكتب خطة"

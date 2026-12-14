@@ -15,7 +15,7 @@ LLM_PROVIDER        gemini (default) | groq | openai | anthropic | openai_compat
 LLM_API_KEY         the primary provider's key. GEMINI_API_KEY / GOOGLE_API_KEY / OPENAI_API_KEY /
                     ANTHROPIC_API_KEY / OPENROUTER_API_KEY are accepted too. GROQ_API_KEY is the fallback's key, so
                     setting it alone never displaces Gemini.
-LLM_MODEL           model for the primary provider (default for gemini: gemini-2.5-flash)
+LLM_MODEL           model for the primary provider (default for gemini: gemini-3.5-flash-lite)
 LLM_ANALYSIS_MODEL  optional stronger model for issue analysis and report writing (default: LLM_MODEL)
 LLM_BASE_URL        override the primary provider's base URL
 UGENTIX_LLM_FAILOVER          1 (default) enables the automatic switch; 0 disables it
@@ -49,7 +49,7 @@ from .manager import FailoverSettings, HealthRegistry, ProviderManager, manager_
 from .providers import ModelRequest, ModelResponse, ProviderConfig
 
 DEFAULT_MODELS = {
-    "gemini": "gemini-2.5-flash",
+    "gemini": "gemini-3.5-flash-lite",
     "groq": "",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-latest",
@@ -95,7 +95,7 @@ def detect_provider(key: str, base_url: str = "") -> str:
 class LLMConfig:
     mode: str = "auto"                 # auto | off | require
     provider: str = "gemini"
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.5-flash-lite"
     analysis_model: str = ""           # empty -> same as model
     api_key: str = ""
     base_url: str = ""

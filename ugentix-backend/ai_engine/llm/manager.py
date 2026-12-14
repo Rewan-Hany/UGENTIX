@@ -242,7 +242,7 @@ class ProviderManager:
         self._active_model = ""
         self._spent_wait = 0.0
         for provider in self.providers:
-            self.policy.check_provider(provider.cfg.name, base_url=provider.cfg.base_url)
+            provider.check_policy(self.policy)
             self.registry.health_for(provider.name)
 
     # --- what the rest of the system asks ---------------------------------------------------------------
@@ -346,6 +346,11 @@ class ProviderManager:
             health.last_error_kind = error.kind
             health.last_error = error.message[:200]
             health.last_failure_at = _iso()
+            # An invalid input only affects this call. Do not disable the key for later sections.
+            if error.kind == INVALID_REQUEST:
+                health.consecutive_failures = max(0, health.consecutive_failures - 1)
+                health.state, health.cooldown_until = AVAILABLE, 0
+                return
             if error.kind == RATE_LIMIT:
                 health.rate_limit_hits += 1
                 state, cooldown = RATE_LIMITED, error.retry_after_s if error.retry_after_s is not None \
@@ -358,7 +363,7 @@ class ProviderManager:
             elif error.kind in (SERVER, TIMEOUT, "network"):
                 state = CIRCUIT_OPEN if health.consecutive_failures >= self.settings.breaker_threshold else AVAILABLE
                 cooldown = self.settings.cooldown_server_s * (2 ** max(0, health.consecutive_failures - 1))
-            elif error.kind in (INVALID_REQUEST, BAD_RESPONSE):
+            elif error.kind == BAD_RESPONSE:
                 state, cooldown = UNAVAILABLE, self.settings.cooldown_server_s
             else:
                 state, cooldown = UNAVAILABLE, self.settings.cooldown_server_s

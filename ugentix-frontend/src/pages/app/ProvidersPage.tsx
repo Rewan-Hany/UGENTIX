@@ -116,12 +116,14 @@ function KeysCard({ ar }: { ar: boolean }) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
+  const [writer, setWriter] = useState<{ enabled: boolean; running: boolean; model: string; answered: number } | null>(null);
   const [search, setSearch] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await api<{ keys: typeof rows; search_available: boolean | null }>('/engine/keys', { auth: false });
+      const res = await api<{ keys: typeof rows; writer?: typeof writer; search_available: boolean | null }>('/engine/keys', { auth: false });
       setRows(res.keys || []);
+      setWriter(res.writer ?? null);
       setSearch(res.search_available ?? null);
     } catch (e) {
       setError(getServiceErrorMessage(e));
@@ -134,8 +136,9 @@ function KeysCard({ ar }: { ar: boolean }) {
     if (!Object.keys(payload).length) return;
     setBusy(true); setError(''); setSaved('');
     try {
-      const res = await api<{ keys: typeof rows; search_available: boolean | null }>('/engine/keys', { method: 'POST', body: payload, auth: false });
+      const res = await api<{ keys: typeof rows; writer?: typeof writer; search_available: boolean | null }>('/engine/keys', { method: 'POST', body: payload, auth: false });
       setRows(res.keys || []);
+      setWriter(res.writer ?? null);
       setSearch(res.search_available ?? null);
       setDraft({});
       setSaved(ar ? 'اتحفظت، والبرنامج بيستخدمها من دلوقتي من غير ما تعيدي التشغيل.' : 'Saved, and the app uses them now without a restart.');
@@ -168,7 +171,15 @@ function KeysCard({ ar }: { ar: boolean }) {
           ? 'حطي المفاتيح هنا مرة واحدة. البرنامج بيكتب ملف الإعدادات بنفسه، فمش محتاجة تفتحي أي ملف ولا تعدّلي أي سطر.'
           : 'Paste the keys here once. The app writes the settings file itself, so there is no file to open and no line to edit.'}
       </p>
+      {writer?.enabled && <p className="settings-note">{ar
+        ? 'Gemini وGroq بيجهّزوا البحث، وGemini Search وTavily بيجمعوا المصادر. الكتابة على جهازك أولًا. لو الموديل المحلي تعذّر تشغيله، النصوص بتتبعت للمزوّدين السحابيين المضافين.'
+        : 'Gemini and Groq plan searches. Gemini Search and Tavily retrieve sources. The local model writes first. If unavailable, your configured cloud providers receive the writing request.'}</p>}
       <dl className="info-list">
+        {writer?.enabled && <div>
+          <dt>{ar ? 'كتابة وتلخيص التقرير' : 'Report writing and summaries'}</dt>
+          <dd>Qwen3 4B · {writer.running ? (ar ? 'شغّال على الجهاز' : 'running locally') : (ar ? 'هيشتغل عند الطلب' : 'starts on demand')}
+            {' · '}{ar ? 'ردود محلية' : 'local replies'} {writer.answered}</dd>
+        </div>}
         {rows.map((row) => (
           <div key={row.provider}>
             <dt>{ar ? LABEL[row.provider]?.[0] : LABEL[row.provider]?.[1]}</dt>

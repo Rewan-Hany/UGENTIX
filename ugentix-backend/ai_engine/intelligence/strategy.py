@@ -10,7 +10,8 @@ import re
 from collections import Counter
 from dataclasses import replace
 
-from ..llm.client import LLMClient, LLMConfig
+from ..llm.client import LLMConfig
+from ..llm.writer import writer_client
 from ..llm.errors import LLMError
 from .market_rag import same_site
 
@@ -195,13 +196,7 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
         config = None
         if client is None:
             config = LLMConfig.from_env()
-            client = LLMClient(replace(
-                config, timeout_s=min(config.timeout_s, 18), max_retries=0,
-                # No pinned model id: a model that is down would park the whole provider and cost the plan, and the
-                # configured model is the one the provider panel reports as healthy.
-                model={"groq": "openai/gpt-oss-20b"}.get(config.provider, config.model),
-                fallback_model="openai/gpt-oss-20b" if config.fallback_provider == "groq" else config.fallback_model,
-            ))
+            client = writer_client(replace(config, timeout_s=min(config.timeout_s, 25), max_retries=0))
         compact_findings = _compact_findings(findings)
         payload = {"product": product, "url": target_url, "research_question": str(question)[:300], "evidence": compact,
                    "findings": compact_findings,

@@ -189,7 +189,8 @@ def engine_keys():
             client.close()
     except Exception:  # noqa: BLE001 - the key screen must not fail because the market layer is unhappy
         market = None
-    return {"keys": rows, "search_available": market, "active_provider": snapshot["active_provider"],
+    from ai_engine.llm.writer import writer_status
+    return {"keys": rows, "writer": writer_status(), "search_available": market, "active_provider": snapshot["active_provider"],
             "available": snapshot["available"], "file": "" if PUBLIC else str(_ENV_PATH.resolve())}
 
 

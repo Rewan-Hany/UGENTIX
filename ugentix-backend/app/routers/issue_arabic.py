@@ -88,9 +88,9 @@ def _composed(issue: Issue) -> dict:
 
 def _from_model(issue: Issue) -> dict | None:
     try:
-        from ai_engine.llm.client import LLMClient
+        from ai_engine.llm.writer import writer_client
 
-        client = LLMClient()
+        client = writer_client()
         if not client.available:
             return None
         out = client.complete_json(SYSTEM, USER.format(facts=json.dumps(_facts(issue), ensure_ascii=False)),

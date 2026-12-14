@@ -53,8 +53,12 @@ class GroqProvider(BaseProvider):
     # --- request building ---------------------------------------------------------------------------------
     def build_payload(self, request: ModelRequest) -> dict:
         messages: list[dict] = []
-        if request.system:
-            messages.append({"role": "system", "content": request.system})
+        system = request.system or ""
+        # JSON object mode requires an explicit JSON instruction even for Arabic-only prompts.
+        if (request.json_mode or request.json_schema) and "json" not in system.lower():
+            system = (system + " Return one valid JSON object.").strip()
+        if system:
+            messages.append({"role": "system", "content": system})
         for message in request.history:
             role = "assistant" if str(message.get("role")) in ("assistant", "model") else "user"
             text = str(message.get("text") or "")

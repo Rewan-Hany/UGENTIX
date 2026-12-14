@@ -1,9 +1,10 @@
 """The strict real-data policy, as executable rules instead of a paragraph in a document.
 
 The engine has no mock provider and produces no simulated results. What is left to enforce is the endpoint rule: in strict
-mode (``UGENTIX_STRICT_REAL_DATA=1``) a provider or search endpoint that points at this machine or a private
+mode (``UGENTIX_STRICT_REAL_DATA=1``) a configurable provider or search endpoint that points at this machine or a private
 address is refused, so a saved local stand-in server cannot quietly replace a real API.
 
+The managed writer has no configurable endpoint and verifies its model and engine in strict mode.
 Nothing here fabricates a result: refusing is always the outcome, never a substitute answer.
 """
 from __future__ import annotations
@@ -48,4 +49,4 @@ class DataPolicy:
     def as_dict(self) -> dict:
         return {"strict_real_data": self.strict,
                 "mock_provider": "none: the package ships no mock provider and no simulated results",
-                "local_endpoints": "refused in strict mode" if self.strict else "allowed"}
+                "local_endpoints": "custom local endpoints refused; managed writer requires verified files" if self.strict else "allowed"}

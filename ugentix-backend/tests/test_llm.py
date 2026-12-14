@@ -23,7 +23,7 @@ from tests.test_engine import HAVE_BROWSER, Sink
 class ConfigTests(unittest.TestCase):
     def test_gemini_flash_is_the_default_when_only_a_key_is_set(self):
         cfg = LLMConfig.from_env({"GEMINI_API_KEY": "AIzaTESTKEY"})
-        self.assertEqual((cfg.provider, cfg.model, cfg.ready), ("gemini", "gemini-2.5-flash", True))
+        self.assertEqual((cfg.provider, cfg.model, cfg.ready), ("gemini", "gemini-3.5-flash-lite", True))
         self.assertIn("googleapis.com", cfg.base_url)
 
     def test_provider_detection_from_key_shapes(self):

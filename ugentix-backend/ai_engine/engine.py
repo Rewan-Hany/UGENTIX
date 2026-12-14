@@ -143,12 +143,14 @@ class RealEngine:
             if llm_config.fallback_provider == "groq":
                 overrides["fallback_model"] = os.environ.get("UGENTIX_VISITOR_GROQ_MODEL") or "openai/gpt-oss-20b"
             llm_config = replace(llm_config, max_retries=0, **overrides)
-        llm = LLMClient(llm_config)
+        from .llm.writer import writer_client, local_files
+        use_local = self.llm_config is None and local_files() is not None
+        llm = writer_client(llm_config, local_first=False) if use_local else LLMClient(llm_config)
         # A new user submission must not replay a different run?s decisions.
         if config.get("fresh_run"):
             llm.disk_cache_enabled = False
         llm.set_site(target)
-        analyzer = LLMAnalyzer(llm)
+        analyzer = LLMAnalyzer(llm, writer=writer_client(llm_config) if use_local else None)
         goals = config.get("testing_goals") or []
         goal_plan = analyzer.plan_goals(goals) if llm.ready and (len(goals) > 1 or llm.cfg.mode != "require") else {}
         # --- checkpoint / resume -----------------------------------------------------------------------------

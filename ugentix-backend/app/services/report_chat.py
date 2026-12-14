@@ -3,7 +3,8 @@ import json
 import re
 from dataclasses import replace
 
-from ai_engine.llm.client import LLMClient, LLMConfig
+from ai_engine.llm.client import LLMConfig
+from ai_engine.llm.writer import writer_client
 from ai_engine.llm.errors import LLMError
 
 
@@ -59,7 +60,7 @@ def answer_report(detail, question, previous=None, ar=True, client=None):
     try:
         if client is None:
             cfg = LLMConfig.from_env()
-            client = LLMClient(replace(cfg, timeout_s=min(cfg.timeout_s, 18), max_retries=0, temperature=0.2))
+            client = writer_client(replace(cfg, timeout_s=min(cfg.timeout_s, 18), max_retries=0, temperature=0.2))
         result = client.complete_json(system, prompt, max_tokens=1000)
     except LLMError:
         return {"answer": ("تعذّر الاتصال بمزوّد متاح. راجعي حالة المفاتيح والحصة في صفحة المزوّدين."

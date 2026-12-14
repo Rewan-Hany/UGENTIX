@@ -25,7 +25,7 @@ from ai_engine.llm.providers import ModelRequest
 GEMINI_KEY = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
 GROQ_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
 GROQ_MODEL = (os.environ.get("GROQ_MODEL") or "").strip()
-GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 REPORT_PATH = os.environ.get("UGENTIX_LIVE_REPORT", "")
 
 RESULTS: list[dict] = []

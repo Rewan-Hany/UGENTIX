@@ -18,7 +18,8 @@ def _sev(v, default="medium") -> str:
 
 
 class LLMAnalyzer:
-    def __init__(self, client: LLMClient):
+    def __init__(self, client: LLMClient, writer=None):
+        self.writer = writer or client
         self.client = client
         self.failed = 0
         self.last_error: str | None = None
@@ -28,11 +29,12 @@ class LLMAnalyzer:
         return self.client.ready
 
     def _json(self, messages, model=None, purpose: str = "analysis") -> dict | None:
-        if not self.client.ready:
+        client = self.writer if purpose in ("findings", "feedback", "report") else self.client
+        if not client.ready:
             return None
         system, user = messages
         try:
-            return self.client.complete_json(system, user, model=model or self.client.cfg.analysis_model or None,
+            return client.complete_json(system, user, model=model or client.cfg.analysis_model or None,
                                              max_tokens=1400, purpose=purpose)
         except LLMError as e:
             self.failed += 1

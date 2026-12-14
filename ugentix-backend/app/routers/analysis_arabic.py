@@ -582,9 +582,9 @@ def _tidy(text: str, host: str) -> str:
 def _from_model(digest: dict) -> dict | None:
     """Ask the model for the Arabic copy. Anything that does not come back in shape is refused."""
     try:
-        from ai_engine.llm.client import LLMClient
+        from ai_engine.llm.writer import writer_client
 
-        client = LLMClient()
+        client = writer_client()
         if not client.available:
             return None
         result = client.complete_json(SYSTEM, USER_TEMPLATE.format(digest=json.dumps(digest, ensure_ascii=False)),

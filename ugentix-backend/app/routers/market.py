@@ -102,6 +102,11 @@ def store_analysis(application_id: str, query: SearchText = "",
     queries = [query.strip() or f"{subject} products pricing",
                f"independent reviews of {product} {hostname} customer experiences",
                f"alternatives to {product} {hostname} competing stores shipping and prices"]
+    if finished and finished.report_summary:
+        from .intelligence import audience_queries
+        discovery = audience_queries(product, application.target_url, finished.report_summary, [])
+        if discovery:
+            queries = [queries[0], *discovery, queries[-1]]
     market = _run(MarketBrief(product=product, queries=queries, render="static",
                               source_urls=[application.target_url, *(str(url) for url in source_urls or [])],
                               max_sources=8, exclude_domains=["tavily.com", "serper.dev"]),

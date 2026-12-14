@@ -136,6 +136,9 @@ class BaseProvider(abc.ABC):
             return False
         return bool(self.cfg.api_key) if self.requires_key else True
 
+    def check_policy(self, policy):
+        policy.check_provider(self.cfg.name, base_url=self.cfg.base_url)
+
     def missing_reason(self) -> str:
         if not self.cfg.model:
             return f"no model configured for {self.name}; set the model variable for this provider"
