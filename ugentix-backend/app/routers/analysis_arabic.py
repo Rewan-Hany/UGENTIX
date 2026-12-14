@@ -234,6 +234,49 @@ def _action_kind(step: dict) -> str:
     return "إصلاح مجموعة من المشاكل اللي اتلاقت"
 
 
+def _with_confidence(text: str, d: dict) -> str:
+    """One item, then how sure the run is and what the figure rests on."""
+    pct, why, raise_it = _confidence(d)
+    tail = f" (ثقة {pct}٪: {why}."
+    if raise_it:
+        tail += f" {raise_it}"
+    return f"{text}{tail})"
+
+
+def _confidence(d: dict) -> tuple[int, str, str]:
+    """How sure the run is of one finding, from signals it actually recorded, with the reason in a few words.
+
+    Nothing here is a guess about the site: the stored confidence comes from how the finding was produced, and the
+    adjustments come from how many pages and internal records back it. A judgement call about the visitor's
+    experience is marked down, because no measurement supports it.
+    """
+    base = float(d.get("confidence") or 0.0) * 100
+    pages = len(d.get("affected_pages") or [])
+    rows = len(d.get("issue_ids") or [])
+    code = str(d.get("code") or "")
+    basis = str(d.get("confidence_basis") or "")
+    why: list[str] = []
+    if "deterministic" in basis:
+        why.append("اتشاف في المتصفح مباشرة")
+    elif "model" in basis or "llm" in basis:
+        why.append("استنتاج من النموذج مش قياس")
+    else:
+        why.append("محسوب من الأدلة اللي اتسجلت")
+    pct = base
+    if pages >= 2:
+        pct += 5
+        why.append(f"ظهر في {pages} صفحات")
+    if rows >= 2:
+        pct += 3
+        why.append("أكتر من سجل داخلي أكده")
+    if code == "review_note":
+        pct -= 20
+        why.append("حكم على تجربة الزائر، مش رقم مقاس")
+    pct = int(max(20, min(97, round(pct))))
+    raise_it = "مراجعة بشرية أو جولة تانية بعد الإصلاح هترفعها." if pct < 80 else ""
+    return pct, "، ".join(why), raise_it
+
+
 def _composed(detail: dict) -> dict:
     """The same sections from counts and codes, for when there is no model to ask."""
     a = detail.get("analysis") or {}
@@ -267,9 +310,9 @@ def _composed(detail: dict) -> dict:
         sections.append({
             "key": "findings",
             "title": SECTION_TITLES["findings"],
-            "intro": f"لقينا {_num(len(dossiers))} مشكلة في المتصفح، وأهمها في صفحة {_host(first.get('page_url'))}.",
-            "points": [f"{CODE_AR.get(code, 'مشكلة محتاجة مراجعة')}." ] +
-                      [f"{CODE_AR.get(d.get('code') or d.get('category') or '', 'مشكلة محتاجة مراجعة')} في صفحة {_host(d.get('page_url'))}."
+            "intro": f"لقينا {_num(len(dossiers))} مشكلة في المتصفح، وأهمها في صفحة {_host(first.get('page_url'))}، وكل مشكلة جنبها نسبة ثقة تقول إحنا واثقين فيها قد إيه وليه.",
+            "points": [_with_confidence(CODE_AR.get(code, 'مشكلة محتاجة مراجعة'), first)] +
+                      [_with_confidence(f"{CODE_AR.get(d.get('code') or d.get('category') or '', 'مشكلة محتاجة مراجعة')} في صفحة {_host(d.get('page_url'))}", d)
                        for d in dossiers[1:5]],
         })
     else:
@@ -346,7 +389,13 @@ def _composed(detail: dict) -> dict:
                   f"المصادر دي بنت منها {_num(len(segs))} صورة مبدئية للعميل اللي بيدور على حاجة زي منتجك." if segs else ""]
         points += [f"{str(t.get('label') if isinstance(t, dict) else t)[:120]}."
                    for t in ((mk.get("topics") or [])[:3]) if str(t)]
-        points += ["اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
+        verified = sum(1 for e in ev_items if e.get("verified"))
+        pct = int(min(80, 45 + min(25, len(hosts) * 3) + (15 if verified else 0)))
+        basis = f"{_num(len(hosts))} مواقع مختلفة بتقول نفس الكلام"
+        basis += (f"، و{_num(verified)} مصدر منهم اتفتح واتأكد" if verified
+                  else "، والمصادر اتقرت نصها بس ومفيش لينك اتفتح للتحقق")
+        points += [f"ثقة في قراية السوق {pct}٪: {basis}. جولة تانية بمصادر أكتر أو تحقق من اللينكات هيرفعها.",
+                   "اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
                    "كل مصدر مفتوح بغرضه وجنبه لينكه في التفاصيل التقنية تحت."]
         sections.append({
             "key": "market", "title": SECTION_TITLES["market"],
