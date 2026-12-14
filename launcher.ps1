@@ -1,5 +1,17 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿# Python, pip and playwright write warnings to stderr all the time. With $ErrorActionPreference = 'Stop'
+# PowerShell turns any stderr line from a native command into a terminating error, which stopped this launcher
+# on a healthy machine. Failures are judged by exit codes below, never by stderr output.
+$ErrorActionPreference = 'Continue'
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+  $PSNativeCommandUseErrorActionPreference = $false
+}
+# pip's own logging fails on a Windows console that is not UTF-8, which is where "--- Logging error ---" came from.
 $env:PYTHONUNBUFFERED = '1'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
+$env:PIP_NO_INPUT = '1'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
@@ -9,7 +21,29 @@ function Fail($step, $en, $ar) {
   Write-Host ""
   Write-Host ("STEP FAILED: " + $step) -ForegroundColor Red
   Say $en $ar
+  Write-Host ""
+  Say 'This window stays open so the message above can be read.' 'النافذة دي هتفضل مفتوحة عشان تقري الرسالة اللي فوق.'
+  Read-Host 'Press Enter to close this window / دوسي Enter عشان تقفلي النافذة'
   exit 1
+}
+
+# One way to run python, pip, playwright or node: stdout and stderr both land in the log, the console shows
+# stdout, and the exit code is the only verdict. A missing command counts as a failure, not a crash.
+function Invoke-Native {
+  param([string]$Exe, [string[]]$Arguments, [string]$LogPath)
+  if (-not $LogPath) { $LogPath = $script:log }
+  if (-not (Get-Command $Exe -ErrorAction SilentlyContinue)) { return 9009 }
+  & $Exe @Arguments 2>> $LogPath | Tee-Object -FilePath $LogPath -Append | Out-Host
+  return $LASTEXITCODE
+}
+
+function Show-LogTail($LogPath, $Lines) {
+  if (-not $Lines) { $Lines = 20 }
+  if (Test-Path $LogPath) {
+    Write-Host ""
+    Say "The last lines of the log ($LogPath):" "آخر سطور السجل ($LogPath):"
+    Get-Content -Path $LogPath -Tail $Lines -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+  }
 }
 
 Write-Host "============================================"
@@ -41,7 +75,7 @@ if (-not $pybase) {
   Say 'Installing Python 3.12 ...' 'بنزّل بايثون 3.12 ...'
   $winget = Get-Command winget -ErrorAction SilentlyContinue
   if ($winget) {
-    & winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements --silent 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    $null = Invoke-Native 'winget' @('install','--id','Python.Python.3.12','-e','--source','winget','--accept-package-agreements','--accept-source-agreements','--silent') $log
   }
   try { & py -3.12 -c "import sys" 2>$null; if ($LASTEXITCODE -eq 0) { $pybase = @('py','-3.12') } } catch {}
 }
@@ -61,8 +95,10 @@ Say 'OK' 'تم'
 Write-Host ""
 Say "[2/6] Environment" "[2/6] البيئة"
 if (-not (Test-Path $py)) {
-  if ($pybase.Count -gt 1) { & $pybase[0] $pybase[1] -m venv $venv 2>&1 | Out-File -FilePath $log -Append -Encoding utf8 }
-  else { & $pybase[0] -m venv $venv 2>&1 | Out-File -FilePath $log -Append -Encoding utf8 }
+  $venvArgs = @()
+  if ($pybase.Count -gt 1) { $venvArgs += $pybase[1] }
+  $venvArgs += @('-m','venv',$venv)
+  $null = Invoke-Native $pybase[0] $venvArgs $log
 }
 if (-not (Test-Path $py)) { Fail 'venv' 'The virtual environment could not be created. See launcher-log.txt.' 'مش قادر أعمل البيئة. بصّي في launcher-log.txt.' }
 Say 'OK' 'تم'
@@ -72,9 +108,16 @@ Write-Host ""
 Say "[3/6] Dependencies (this takes a few minutes the first time)" "[3/6] الباكدجات (أول مرة بتاخد دقايق)"
 $deps = Join-Path $venv '.deps-ok'
 if (-not (Test-Path $deps)) {
-  & $py -m pip install --upgrade pip 2>&1 | Tee-Object -FilePath $log -Append
-  & $py -m pip install -r (Join-Path $app 'requirements.txt') 2>&1 | Tee-Object -FilePath $log -Append
-  if ($LASTEXITCODE -ne 0) { Fail 'pip' 'pip install failed. Send me the last lines of launcher-log.txt.' 'تسطيب الباكدجات فشل. ابعتيلي آخر سطور launcher-log.txt.' }
+  # Upgrading pip is a convenience, not a requirement: if it fails, say so and carry on to the real install.
+  $upgrade = Invoke-Native $py @('-m','pip','install','--no-input','--disable-pip-version-check','--upgrade','pip') $log
+  if ($upgrade -ne 0) {
+    Say 'pip could not upgrade itself; carrying on with the installed pip.' 'مش قادر أحدّث pip نفسه، وهكمّل بالنسخة الموجودة.'
+  }
+  $install = Invoke-Native $py @('-m','pip','install','--no-input','--disable-pip-version-check','-r',(Join-Path $app 'requirements.txt')) $log
+  if ($install -ne 0) {
+    Show-LogTail $log 25
+    Fail 'pip' "Installing the packages failed (pip exit code $install). The reason is in launcher-log.txt, next to this file." "تسطيب الباكدجات فشل (كود pip هو $install). السبب مكتوب في launcher-log.txt جنب الملف ده."
+  }
   New-Item -ItemType File -Path $deps -Force | Out-Null
 }
 Say 'OK' 'تم'
@@ -84,8 +127,11 @@ Write-Host ""
 Say "[4/6] Chromium browser" "[4/6] متصفح كروميوم"
 $chrom = Join-Path $venv '.chromium-ok'
 if (-not (Test-Path $chrom)) {
-  & $py -m playwright install chromium 2>&1 | Tee-Object -FilePath $log -Append
-  if ($LASTEXITCODE -ne 0) { Fail 'chromium' 'Chromium install failed. Send me the last lines of launcher-log.txt.' 'تنزيل المتصفح فشل. ابعتيلي آخر سطور launcher-log.txt.' }
+  $chromium = Invoke-Native $py @('-m','playwright','install','chromium') $log
+  if ($chromium -ne 0) {
+    Show-LogTail $log 25
+    Fail 'chromium' "Downloading the browser failed (exit code $chromium). The reason is in launcher-log.txt, next to this file." "تنزيل المتصفح فشل (كود الخروج $chromium). السبب مكتوب في launcher-log.txt جنب الملف ده."
+  }
   New-Item -ItemType File -Path $chrom -Force | Out-Null
 }
 Say 'OK' 'تم'
@@ -119,15 +165,13 @@ if ((Test-Path $envTxt) -and -not (Test-Path $envFile)) {
 # Read the file the way the app reads it now: any encoding, with or without quotes and trailing spaces.
 $envText = ''
 if (Test-Path $envFile) { $envText = Get-Content -Path $envFile -Raw -ErrorAction SilentlyContinue }
-$hasKey = $envText -match '(?m)^\s*GEMINI_API_KEY\s*=\s*["'']?\S+'
+# Any one key is enough to run, and keys are pasted inside the app now, so a missing key must never stop the
+# launcher: it opens, and the app itself says which parts a key would unlock.
+$hasKey = $envText -match '(?m)^\s*(GEMINI_API_KEY|GROQ_API_KEY|TAVILY_API_KEY|LLM_API_KEY)\s*=\s*["'']?\S+'
 if (-not $hasKey) {
   Write-Host ""
-  Say 'No GEMINI_API_KEY in the settings file yet.' 'لسه مفيش مفتاح Gemini في ملف الإعدادات.'
-  Say 'Open it, paste the key after GEMINI_API_KEY= on its own line, save, then run start-ugentix.bat again.' 'افتحي الملف، والصقي المفتاح بعد GEMINI_API_KEY= لوحده على السطر، احفظي، وشغّلي start-ugentix.bat تاني.'
-  Say 'The app will still open without a key, but a check will say which parts could not run.' 'البرنامج هيفتح من غير مفتاح برضه، بس الفحص هيقول إن أجزاء ما اشتغلتش.'
-  Start-Process notepad.exe $envFile
-  Read-Host 'Press Enter to close this window / دوسي Enter عشان تقفلي النافذة'
-  exit 0
+  Say 'No key in the settings file yet. The app opens anyway.' 'لسه مفيش مفتاح في ملف الإعدادات. البرنامج هيفتح برضه.'
+  Say 'Open the app, go to the providers page, and paste a key there; nothing needs editing by hand.' 'افتحي البرنامج، روحي لصفحة المزوّدين، والصقي المفتاح هناك؛ مش محتاجة تعدّلي أي ملف بإيدك.'
 }
 Say 'OK' 'تم'
 

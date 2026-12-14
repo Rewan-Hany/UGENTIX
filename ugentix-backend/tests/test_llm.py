@@ -53,10 +53,13 @@ class ConfigTests(unittest.TestCase):
         client = LLMClient(LLMConfig.from_env({"GEMINI_API_KEY": "AIzaSUPERSECRET"}))
         self.assertNotIn("SUPERSECRET", str(client.describe()))
 
-    def test_groq_is_the_configured_fallback_and_needs_a_model_id(self):
+    def test_groq_is_the_configured_fallback_and_carries_a_default_model(self):
+        from ai_engine.llm.client import DEFAULT_GROQ_MODEL
         cfg = LLMConfig.from_env({"GEMINI_API_KEY": "AIzaX", "GROQ_API_KEY": "gsk_y"})
         self.assertEqual((cfg.provider, cfg.fallback_provider), ("gemini", "groq"))
-        self.assertFalse(cfg.fallback_configured)          # no GROQ_MODEL: the id is never assumed
+        # One Groq key must be enough to run: without GROQ_MODEL the documented default carries every call.
+        self.assertTrue(cfg.fallback_configured)
+        self.assertEqual(cfg.fallback_model, DEFAULT_GROQ_MODEL)
         cfg = LLMConfig.from_env({"GEMINI_API_KEY": "AIzaX", "GROQ_API_KEY": "gsk_y", "GROQ_MODEL": "llama-3.3-70b-versatile"})
         self.assertTrue(cfg.fallback_configured)
         self.assertEqual(cfg.fallback_base_url, "https://api.groq.com/openai/v1")

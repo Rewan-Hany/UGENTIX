@@ -251,3 +251,7 @@
 }
 .ux-code__copy:hover { background: var(--color-brand-soft); }
 .ux-code__copy:active { transform: scale(0.97); }
+
+/* A table wider than its card scrolls inside the card instead of widening the page. */
+.data-table-wrap { overflow-x: auto; max-width: 100%; }
+.data-table-wrap .data-table { min-width: 0; }

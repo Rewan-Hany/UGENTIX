@@ -280,6 +280,7 @@ export function ProvidersPage() {
           <Card title="Token use and cost">
             {data.cost.by_provider.length === 0 && <p>No calls yet in this session, so there is nothing to price.</p>}
             {data.cost.by_provider.length > 0 && (
+              <div className="data-table-wrap">
               <table className="data-table">
                 <thead><tr><th>Provider</th><th>Calls</th><th>Prompt tokens</th><th>Completion tokens</th><th>Cost (USD)</th></tr></thead>
                 <tbody>
@@ -291,6 +292,7 @@ export function ProvidersPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
             {data.cost.note && (
               <details className="ux-details">
@@ -302,6 +304,7 @@ export function ProvidersPage() {
           <Card title="What happened recently">
             {data.events.length === 0 && <p>No switch, retry or recovery has happened yet. When one does, it is listed here with the reason.</p>}
             {data.events.length > 0 && (
+              <div className="data-table-wrap">
               <table className="data-table">
                 <thead><tr><th>When</th><th>What happened</th><th>Provider</th><th>Why</th></tr></thead>
                 <tbody>
@@ -315,6 +318,7 @@ export function ProvidersPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </Card>
         </>

@@ -13,6 +13,7 @@ class KeysFileTests(unittest.TestCase):
         from app.main import _read_env_lines, _KEY_NAMES  # noqa: F401  (import proves the route module loads)
         tmp = tempfile.mkdtemp()
         old = os.getcwd()
+        before = dict(os.environ)  # saving a key sets it in this process; a test must not leave it there
         try:
             os.chdir(tmp)
             Path(".env").write_text("GEMINI_API_KEY=old-gemini\nGROQ_API_KEY=keep-me\nSECRET_KEY=x\n",
@@ -29,6 +30,8 @@ class KeysFileTests(unittest.TestCase):
             self.assertNotIn("\ufeff", text)                 # no byte-order mark, ever
         finally:
             os.chdir(old)
+            os.environ.clear()
+            os.environ.update(before)
 
 
 if __name__ == "__main__":
