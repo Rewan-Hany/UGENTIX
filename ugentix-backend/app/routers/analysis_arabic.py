@@ -459,12 +459,25 @@ def _composed(detail: dict) -> dict:
                          "points": ["الخطة بتتحسب لما يكون فيه مشاكل أو خطوات تسويق مربوطة بأدلة."]})
 
     st = (a.get("strategy") or {})
-    rows = []
-    for key, vals in list((st.get("sections") or {}).items()):
-        rows += [str(v.get("text", ""))[:160] for v in (vals or [])[:1]]
     egypt_named = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()][:5]
-    if egypt_named:
-        rows = rows + ["الجامعات اللي اتقارنّا بيها في مصر، وكل واحدة اتفتح صفحتها: " + "، ".join(egypt_named) + "."]
+    known_names = egypt_named + [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
+    platforms = ("Trustpilot", "Google", "Facebook", "Instagram", "LinkedIn", "YouTube", "TikTok", "Amazon",
+                 "Wikipedia", "WhatsApp", "Telegram", "Edmodo", "Coursera", "edX", "Udemy")
+    raw_rows = []
+    for key, vals in list((st.get("sections") or {}).items()):
+        raw_rows += [str(v.get("text", ""))[:200] for v in (vals or [])[:1]]
+    # A line earns its place by naming something the run can point at. A sentence that names nobody is the filler
+    # she rejected, so it is left out rather than padded in.
+    rows = [r for r in raw_rows
+            if any(name and name in r for name in known_names) or any(p in r for p in platforms)]
+    hedges = {"المصادر مش بتوفر معلومات كفاية عن": "اللي عرفناه عن",
+              "المصادر متوفرة بس مفيش معلومات واضحة عن": "اللي عرفناه عن",
+              "الملفات الحالية مش متضمنة بيانات كفاية عن": "اللي عندنا عن",
+              "البيانات المتاحة مبتوضحة": "اللي عندنا عن"}
+    for i, row in enumerate(rows):
+        for hedge, plain in hedges.items():
+            if row.startswith(hedge):
+                rows[i] = plain + row[len(hedge):]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
         "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
