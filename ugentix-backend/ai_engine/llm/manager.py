@@ -28,7 +28,7 @@ import os
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Iterable, Mapping
 
@@ -61,7 +61,7 @@ class FailoverSettings:
 
     primary: str = "gemini"
     fallback: str = "groq"
-    max_attempts_per_call: int = 3          # provider attempts per logical call, across providers
+    max_attempts_per_call: int = 4          # provider attempts per logical call, across providers
     max_retries_per_provider: int = 2       # retries on the same provider for a retryable error
     breaker_threshold: int = 3              # consecutive failures before the circuit opens
     cooldown_rate_limit_s: float = 60.0
@@ -95,7 +95,7 @@ class FailoverSettings:
         return cls(
             primary=(get("UGENTIX_LLM_PRIMARY", "gemini") or "gemini").lower(),
             fallback=(get("UGENTIX_LLM_FALLBACK", "groq") or "groq").lower(),
-            max_attempts_per_call=max(1, min(8, integer("UGENTIX_LLM_MAX_PROVIDER_ATTEMPTS", 3))),
+            max_attempts_per_call=max(1, min(8, integer("UGENTIX_LLM_MAX_PROVIDER_ATTEMPTS", 4))),
             max_retries_per_provider=max(0, min(6, integer("UGENTIX_LLM_MAX_RETRIES_PER_PROVIDER", 2))),
             breaker_threshold=max(1, min(20, integer("UGENTIX_LLM_BREAKER_THRESHOLD", 3))),
             cooldown_rate_limit_s=max(0.0, number("UGENTIX_LLM_COOLDOWN_RATE_LIMIT_SECONDS", 60.0)),
@@ -242,7 +242,7 @@ class ProviderManager:
         self._active_model = ""
         self._spent_wait = 0.0
         for provider in self.providers:
-            self.policy.check_provider(provider.name, base_url=provider.cfg.base_url)
+            self.policy.check_provider(provider.cfg.name, base_url=provider.cfg.base_url)
             self.registry.health_for(provider.name)
 
     # --- what the rest of the system asks ---------------------------------------------------------------
@@ -304,7 +304,8 @@ class ProviderManager:
         primary = self.by_name.get(self.settings.primary)
         fallback = self.by_name.get(self.settings.fallback)
         order: list[BaseProvider] = []
-        for provider in (primary, fallback, *self.providers):
+        for provider in (primary, self.by_name.get(self.settings.primary + "_2"),
+                         fallback, self.by_name.get(self.settings.fallback + "_2"), *self.providers):
             if provider is None or provider in order or not provider.configured:
                 continue
             if not self._usable(provider):
@@ -430,6 +431,12 @@ class ProviderManager:
                              detail={**last.detail, "providers": [p.name for p in self.providers]})
 
     # --- the call path ---------------------------------------------------------------------------------
+    def _request_for(self, provider: BaseProvider, request: ModelRequest) -> ModelRequest:
+        # A model override for the preferred provider is invalid at another vendor.
+        if request.model and provider.cfg.name != self.settings.primary:
+            return replace(request, model=None)
+        return request
+
     def _run(self, request: ModelRequest, action: str) -> ModelResponse:
         order = self._order()
         if not order:
@@ -447,7 +454,7 @@ class ProviderManager:
                     break
                 attempts += 1
                 try:
-                    response = provider.complete(request)
+                    response = provider.complete(self._request_for(provider, request))
                     if request.json_mode or request.json_schema:
                         payload = parse_json_object(response.text)
                         if request.json_schema:
@@ -457,7 +464,7 @@ class ProviderManager:
                     self._mark_failure(provider, error)
                     can_retry = (is_retryable(error) and retries < self.settings.max_retries_per_provider
                                  and self._usable(provider)
-                                 and attempts + min(1, len(order) - index - 1) < self.settings.max_attempts_per_call)
+                                 and attempts + (len(order) - index - 1) < self.settings.max_attempts_per_call)
                     if can_retry and self._wait(self._delay_for(error, retries), provider, error):
                         retries += 1
                         continue
@@ -508,7 +515,7 @@ class ProviderManager:
         for index, provider in enumerate(order):
             produced = False
             try:
-                for delta in provider.stream(request):
+                for delta in provider.stream(self._request_for(provider, request)):
                     produced = True
                     yield delta
                 return
@@ -559,6 +566,8 @@ def providers_from_config(configs: Iterable[ProviderConfig], transport=None,
     for config in configs:
         provider = build_provider(config, transport=transport)
         policy.check_provider(provider.name, base_url=provider.cfg.base_url)
+        if config.extra.get("key_slot") == 2:
+            provider.name = config.name + "_2"
         out.append(provider)
     return out
 

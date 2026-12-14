@@ -143,6 +143,7 @@ def engine_providers_reset():
 # The settings file is written by this endpoint, in the one form the app can always read: UTF-8, no byte-order
 # mark, one KEY=value per line. Nobody has to open a text editor, and no encoding can break the app again.
 _KEY_NAMES = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "tavily": "TAVILY_API_KEY"}
+_KEY_NAMES.update({name + "_2": var + "_2" for name, var in _KEY_NAMES.items()})
 _ENV_PATH = Path(".env")
 
 
@@ -198,6 +199,12 @@ def engine_keys_save(payload: dict):
     _require_local_settings()
     wanted = {k: str(v).strip() for k, v in (payload or {}).items() if k in _KEY_NAMES and str(v).strip()}
     lines = _read_env_lines()
+    for name, value in wanted.items():
+        if any(c.isspace() for c in value):
+            raise HTTPException(status_code=400, detail="Invalid key format.")
+        other = name[:-2] if name.endswith("_2") else name + "_2"
+        if value == wanted.get(other, os.getenv(_KEY_NAMES[other])):
+            raise HTTPException(status_code=400, detail="Use a different key for the backup.")
     replacing = {_KEY_NAMES[name] for name in wanted}
     kept: list[str] = []
     for line in lines:
@@ -207,7 +214,6 @@ def engine_keys_save(payload: dict):
         kept.append(line)                  # every other key stays exactly as it was
     for name, value in wanted.items():
         kept.append(f"{_KEY_NAMES[name]}={value}")
-        os.environ[_KEY_NAMES[name]] = value
     if not _ENV_PATH.exists():
         example = Path(".env.example")
         if example.exists():
@@ -219,6 +225,7 @@ def engine_keys_save(payload: dict):
         os.chmod(_ENV_PATH, 0o600)
     except OSError:
         pass
+    os.environ.update({_KEY_NAMES[name]: value for name, value in wanted.items()})
     # A new key means a new provider configuration: the health registry is rebuilt so the next call sees it.
     from ai_engine.llm.manager import shared_registry
     shared_registry().reset()

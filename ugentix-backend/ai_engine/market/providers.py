@@ -458,7 +458,18 @@ def build_providers(env: Mapping[str, str] | None = None, **kwargs) -> list[Sear
     for name in PROVIDER_CLASSES:
         if name not in order:
             order.append(name)
-    return [PROVIDER_CLASSES[name](env=env, **kwargs) for name in order]
+    providers = []
+    for name in order:
+        first = PROVIDER_CLASSES[name](env=env, **kwargs)
+        providers.append(first)
+        source = first.env_vars[0] + "_2" if first.env_vars else ""
+        backup = (env.get(source) or "").strip()
+        if backup and backup != first._key and "api_key" not in kwargs:
+            second = PROVIDER_CLASSES[name](env=env, api_key=backup, **kwargs)
+            second.name = name + "_2"
+            second._key_source = source
+            providers.append(second)
+    return providers
 
 
 class SearchRouter:

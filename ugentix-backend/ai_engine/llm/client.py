@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .errors import LLMError, ProviderError
@@ -111,6 +111,7 @@ class LLMConfig:
     fallback_model: str = ""
     fallback_api_key: str = ""
     fallback_base_url: str = ""
+    backup_keys: dict[str, str] = field(default_factory=dict, repr=False)
     fallback_vision: bool | None = None    # None = derive the capability from the model id
 
     @classmethod
@@ -125,6 +126,7 @@ class LLMConfig:
             if get(name):
                 key = get(name)
                 break
+        backups = {name: get(name.upper() + "_API_KEY_2") for name in ("gemini", "groq")}
         base_url = get("LLM_BASE_URL")
         provider = get("LLM_PROVIDER").lower()
         if provider not in DEFAULT_MODELS:
@@ -142,6 +144,8 @@ class LLMConfig:
             if get(name):
                 fallback_key = get(name)
                 break
+        key = key or backups.get(provider, "")
+        fallback_key = fallback_key or backups["groq"]
         try:
             timeout_s = float(get("LLM_TIMEOUT_SECONDS", "45") or 45)
             max_calls = int(get("LLM_MAX_CALLS", "150") or 150)
@@ -156,7 +160,7 @@ class LLMConfig:
         fallback_vision = True if vision_raw in ("1", "true", "yes", "on") else (
             False if vision_raw in ("0", "false", "no", "off") else None)
         return cls(mode=mode, provider=provider, model=model, analysis_model=get("LLM_ANALYSIS_MODEL"),
-                   api_key=key, base_url=base_url or DEFAULT_BASE_URLS.get(provider, ""),
+                   api_key=key, backup_keys=backups, base_url=base_url or DEFAULT_BASE_URLS.get(provider, ""),
                    timeout_s=max(5.0, min(120.0, timeout_s)), max_calls=max(1, min(1000, max_calls)),
                    max_output_tokens=max(64, min(4000, max_tokens)), temperature=max(0.0, min(1.5, temperature)),
                    max_retries=max(0, min(8, max_retries)), min_interval_s=max(0.0, min(60.0, min_interval)),
@@ -215,7 +219,13 @@ def provider_configs(config: LLMConfig) -> list[ProviderConfig]:
                               model=config.fallback_model, base_url=config.fallback_base_url,
                               timeout_s=config.timeout_s, max_output_tokens=config.max_output_tokens,
                               temperature=config.temperature, extra=extra))
-    return out
+    ordered = []
+    for entry in out:
+        ordered.append(entry)
+        backup = config.backup_keys.get(entry.name)
+        if backup and backup != entry.api_key:
+            ordered.append(replace(entry, api_key=backup, extra={**entry.extra, "key_slot": 2}))
+    return ordered
 
 
 @dataclass

@@ -28,8 +28,8 @@ export interface AnalysisDetail extends AnalysisItem {
 }
 
 export const analysisService = {
-  ask: (id: string, question: string) =>
-    api<{ answer: string; sources: string[] }>(`/analyses/${id}/ask`, { method: 'POST', body: { question } }),
+  ask: (id: string, question: string, previous: string[], language: string) =>
+    api<{ answer: string; sources: string[] }>(`/analyses/${id}/ask`, { method: 'POST', body: { question, previous, language } }),
   list: () => api<AnalysisItem[]>('/analyses'),
   get: (id: string) => api<AnalysisDetail>(`/analyses/${id}`),
   /** The same run written again in Arabic: short warm sentences, written once and kept on the server. */

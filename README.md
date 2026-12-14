@@ -57,7 +57,8 @@ Edit `ugentix-backend/.env` locally. Keep keys on the server. Use a separate ran
 | --- | --- |
 | `GEMINI_API_KEY` | Primary visitor and report model |
 | `GROQ_API_KEY` + `GROQ_MODEL` | Backup model. Choose an ID available to your account, such as `openai/gpt-oss-20b` |
-| `TAVILY_API_KEY` | Independent web search for market research |
+| TAVILY_API_KEY | Independent web search for market research |
+| GEMINI_API_KEY_2, GROQ_API_KEY_2, TAVILY_API_KEY_2 | Optional second keys. Each provider tries its own backup before the next provider. Keys on the same quota may be exhausted together. |
 | `UGENTIX_SEARCH_PROVIDERS=tavily,gemini` | Preferred search order |
 | `LLM_MODE=require` + `UGENTIX_LLM_FAILOVER=1` | Require model decisions and allow provider switching |
 

@@ -713,40 +713,42 @@ const STAGE_AR: Record<string, string> = {
  * from; when nothing recorded covers the question it says so instead of inventing an answer.
  */
 function AskCard({ id }: { id: string }) {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const [q, setQ] = useState('');
-  const [answer, setAnswer] = useState<{ answer: string; sources: string[] } | null>(null);
+  const [history, setHistory] = useState<{ question: string; answer: string; sources: string[] }[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   const ask = async () => {
-    if (!q.trim()) return;
-    setBusy(true); setFailed(''); setAnswer(null);
+    const question = q.trim();
+    if (!question || busy) return;
+    setBusy(true); setFailed('');
     try {
-      setAnswer(await analysisService.ask(id, q));
-    } catch { setFailed('مش قادر أجيب جواب دلوقتي. جرّبي تاني.'); }
+      const reply = await analysisService.ask(id, question, history.slice(-2).map(h => h.question), language);
+      setHistory(old => [...old, { question, ...reply }]);
+      setQ('');
+    } catch (e) { setFailed(getServiceErrorMessage(e)); }
     finally { setBusy(false); }
   };
   return (
     <Card padding="lg">
-      <h3 style={{ marginBottom: 6 }}>اسألي عن نتيجة الفحص</h3>
-      <p className="an-muted" style={{ marginBottom: 10 }}>
-        الجواب بيتكوّن من اللي الجولة سجلته بس، وجنب كل جواب السجل اللي جاي منه.
-      </p>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input aria-label="سؤالك عن الفحص" placeholder="مثال: إيه أهم مشكلة في الصفحة الرئيسية؟"
-               value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
-        <Button onClick={ask} disabled={busy}>{busy ? 'بيدوّر…' : 'اسألي'}</Button>
+      <h3>{ar ? 'اسألي عن التقرير' : 'Ask about this report'}</h3>
+      <div aria-live="polite" style={{ overflowWrap: 'anywhere' }}>
+        {history.map((h, i) => <div key={i} style={{ marginBlock: 12 }}>
+          <strong dir="auto">{h.question}</strong>
+          <p dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{h.answer}</p>
+          {!!h.sources.length && <details><summary>{ar ? 'الأدلة' : 'Sources'}</summary>
+            {h.sources.map(source => <p key={source} dir="auto">{source}</p>)}
+          </details>}
+        </div>)}
+        {failed && <p role="alert">{failed}</p>}
       </div>
-      {failed && <p className="an-muted" style={{ marginTop: 8 }}>{failed}</p>}
-      {answer && (
-        <div style={{ marginTop: 12 }}>
-          <p>{answer.answer}</p>
-          {answer.sources.length > 0 && (
-            <ul className="an-muted" style={{ margin: '6px 0 0 0', paddingInlineStart: 18 }}>
-              {answer.sources.map((s, i) => <li key={i}>{s}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
+      <form onSubmit={e => { e.preventDefault(); void ask(); }} style={{ display: 'flex', gap: 8 }}>
+        <input aria-label={ar ? 'سؤالك' : 'Question'} maxLength={300} disabled={busy}
+          placeholder={ar ? 'إيه أهم مشكلة وليه؟' : 'Which issue matters most and why?'}
+          value={q} onChange={e => setQ(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+        <button type="submit" disabled={busy || !q.trim()}>{busy ? '…' : ar ? 'اسألي' : 'Ask'}</button>
+      </form>
     </Card>
   );
 }
@@ -819,7 +821,7 @@ export function AnalysisPage() {
       <div role="tabpanel" id="an-panel" className="an-grid" style={{ marginTop: 'var(--space-4)' }}>
         {tabBody}
         <ResearchControl key={detail.analysis_id} d={detail} tab={tab} onUpdate={setDetail} />
-        {ar && tab === 'summary' && <AskCard id={id} />}
+        <AskCard key={id} id={id} />
       </div>
       {open && <EvidenceViewer shot={open.shot} before={open.before} onClose={() => setOpen(null)} />}
     </div>

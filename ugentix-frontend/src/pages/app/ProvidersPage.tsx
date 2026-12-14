@@ -147,6 +147,8 @@ function KeysCard({ ar }: { ar: boolean }) {
   };
 
   const LABEL: Record<string, [string, string]> = {
+    gemini_2: ['Gemini الاحتياطي', 'Gemini backup'], groq_2: ['Groq الاحتياطي', 'Groq backup'],
+    tavily_2: ['Tavily الاحتياطي', 'Tavily backup'],
     gemini: ['Gemini', 'Gemini'], groq: ['Groq', 'Groq'], tavily: ['Tavily (بحث السوق)', 'Tavily (market search)'],
   };
   const stateWord = (row: { present: boolean; state?: string }) => {
@@ -175,7 +177,10 @@ function KeysCard({ ar }: { ar: boolean }) {
           <dd>{search === null ? (ar ? 'مش معروف' : 'unknown') : search ? (ar ? 'شغال' : 'working') : (ar ? 'محتاج مفتاح Tavily' : 'needs a Tavily key')}</dd>
         </div>
       </dl>
-      {(['gemini', 'groq', 'tavily'] as const).map((name) => (
+      <p className="settings-note">{ar
+        ? 'عند نفاد الحصة بنجرّب المفتاح الاحتياطي لنفس المزوّد الأول. المفاتيح اللي بتشارك نفس الحصة ممكن تخلص مع بعض.'
+        : 'The backup key is tried before switching providers. Keys sharing a quota may run out together.'}</p>
+      {(['gemini', 'gemini_2', 'groq', 'groq_2', 'tavily', 'tavily_2'] as const).map((name) => (
         <label key={name} style={{ display: 'block', marginTop: 10 }}>
           <span className="settings-note">{ar ? LABEL[name][0] : LABEL[name][1]}</span>
           <input

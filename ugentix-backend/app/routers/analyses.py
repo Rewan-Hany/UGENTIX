@@ -656,68 +656,11 @@ def retest_analysis(analysis_id: str, body: dict | None = None, user: User = Dep
 @router.post("/analyses/{analysis_id}/ask")
 def ask_analysis(analysis_id: str, body: dict | None = None, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
-    """Answer a question from what this run actually recorded, with the record it came from beside it.
+    from ..services.report_chat import answer_report
 
-    Nothing is generated: the answer is assembled from the run's own rows - a finding the browser saw, a market
-    claim whose page was opened, or a plan step the solver produced. When nothing recorded answers the question,
-    the reply says so and lists what the run does hold, instead of inventing an answer.
-    """
     sim = get_sim(db, user, analysis_id)
     question = str((body or {}).get("question") or "").strip()[:300]
     if not question:
         raise ApiError(400, "empty_question", "Ask a question first.")
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, analysis_id))
-    analysis = detail.get("analysis") or {}
-    words = [w for w in _norm_words(question) if len(w) > 2]
-
-    rows: list[tuple[float, str, str]] = []
-    from .analysis_arabic import CODE_AR, _conf_word, _num
-    for d in analysis.get("dossiers") or []:
-        code = str(d.get("code") or d.get("category") or "")
-        arabic_line = CODE_AR.get(code, "مشكلة محتاجة مراجعة")
-        text = f"{arabic_line} {d.get('title') or ''} {d.get('explanation') or ''} {d.get('page_url') or ''}"
-        score = _overlap(words, text)
-        if score:
-            conf = int(round(float(d.get("confidence") or 0) * 100))
-            rows.append((score + 0.1, f"{arabic_line} في صفحة {_host(d.get('page_url'))} ({_conf_word(conf)})",
-                         f"سجل الفحص في المتصفح: صفحة {_host(d.get('page_url'))}"))
-    for e in analysis.get("evidence") or []:
-        if not e.get("verified"):
-            continue
-        text = f"{e.get('title') or ''} {e.get('url') or ''}"
-        score = _overlap(words, text)
-        if score:
-            rows.append((score, f"{str(e.get('title') or '')[:160]}", f"مصدر اتفتح فعلًا: {_host(e.get('opened_url') or e.get('url'))}"))
-    for seg in ((analysis.get("icp") or {}).get("segments") or []):
-        text = f"{seg.get('label') or ''} {' '.join(map(str, seg.get('needs') or []))}"
-        score = _overlap(words, text)
-        if score:
-            rows.append((score, f"{seg.get('label') or ''} — {seg.get('profile') or ''}"[:240] + " (فرضية محتاجة تأكيد)",
-                         f"مصدر اتفتح فعلًا: {seg.get('evidence_host') or 'أدلة السوق اللي اتقرت'}"))
-
-    rows.sort(key=lambda r: -r[0])
-    top = rows[:3]
-    if not top:
-        return {"answer": "السؤال ده مش متغطّي في اللي اتسجل في الجولة دي، ومش هخترع جواب. اللي الجولة بتقدر تجاوب عليه: "
-                          f"{_num(len(analysis.get('dossiers') or []))} مشكلة اتشافت في المتصفح، و"
-                          f"{_num(sum(1 for e in (analysis.get('evidence') or []) if e.get('verified')))} مصدر اتفتح واتقرا، "
-                          "وخطة الإصلاح.", "sources": [], "grounded": False}
-    answer = " ".join(r[1] for r in top)
-    return {"answer": answer, "sources": [r[2] for r in top], "grounded": True}
-
-
-def _norm_words(text: str) -> list[str]:
-    import re
-    text = re.sub(r"[^\w\u0600-\u06FF\s]", " ", str(text or "").lower())
-    return [w for w in text.split() if w]
-
-
-def _overlap(words: list[str], text: str) -> float:
-    """How many of the question's words appear in a record, as a crude but honest relevance score."""
-    hay = " " + " ".join(_norm_words(text)) + " "
-    hits = sum(1 for w in words if w in hay)
-    return hits / max(1, len(words)) if hits else 0.0
-
-
-def _host(url: str | None) -> str:
-    return str(url or "").split("//")[-1].split("/")[0].replace("www.", "")
+    return answer_report(detail, question, body.get("previous"), body.get("language") != "en")
