@@ -474,15 +474,24 @@ def _composed(detail: dict) -> dict:
               "المصادر متوفرة بس مفيش معلومات واضحة عن": "اللي عرفناه عن",
               "الملفات الحالية مش متضمنة بيانات كفاية عن": "اللي عندنا عن",
               "البيانات المتاحة مبتوضحة": "اللي عندنا عن"}
+    latin_words = {"SEO": "الظهور في نتائج البحث", "ICP": "العميل المستهدف", "CTA": "الزرار الرئيسي",
+                   "KPI": "مؤشر القياس", "USP": "القيمة المميزة"}
+    actions = ("قارن", "انشر", "اعمل", "أضف", "غيّر", "ابنِ", "اطلب", "راجع", "حدّد", "جهّز", "اكتب", "اختبر")
     for i, row in enumerate(rows):
         for hedge, plain in hedges.items():
             if row.startswith(hedge):
-                rows[i] = plain + row[len(hedge):]
+                row = plain + row[len(hedge):]
+        for latin, arabic in latin_words.items():
+            row = row.replace(latin, arabic)
+        rows[i] = row
+    # Advice without a verb is not advice: keep a line only when it says what to do.
+    rows = [r for r in rows if any(v in r for v in actions)] or rows
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
         "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
+        # With named institutions and their steps on the screen, "run it again" would contradict what is shown.
         "points": (rows[:8] if rows else
-                   ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."]),
+                   ([] if egypt_named else ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."])),
     })
 
     mk = a.get("market") or {}
@@ -666,7 +675,14 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
         named = [str(n) for n in ((detail.get("analysis") or {}).get("market_request") or {}).get("egypt_names") or []
                  if str(n).strip()][:5]
         if named:
-            line = "منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(named) + "."
+            # One line per named institution, each with something to do this week about that institution. The name
+            # comes from a page this run opened; the action is the comparison that page makes possible.
+            acts = ("قارن مصاريفه وبرامجه بمصاريفك وبرامجك، وانشر صفحة تقول للطالب ليه يختارك.",
+                    "شوف البرنامج اللي هو معروف بيه، وقارنه ببرنامجك، وظبّط صفحة البرنامج عندك على الفرق ده.",
+                    "اعمل صفحة أو منشور يستهدف طلابه الحاليين، وبيّن الفرق في المصاريف والمواعيد.")
+            lines = [f"{name}: {acts[i % len(acts)]}" for i, name in enumerate(named[:3])]
+            line = ("منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا، وكل واحد جنبه خطوة الأسبوع ده: "
+                    + " ".join(lines))
             for sec in payload["sections"]:
                 if sec.get("key") == "marketing":
                     sec["points"] = list(sec.get("points") or []) + [line]
