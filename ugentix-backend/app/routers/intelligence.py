@@ -82,8 +82,23 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
         brief = MarketBrief(product=product, queries=[query, f"{product} customer reviews complaints", f"{product} alternatives features pricing", f"{product} customer needs marketing channels"], max_sources=12)
         report = client.research(brief)
         rows = _evidence(report)
+        passes = 1
+        # A search that comes back empty is not the end of the section. Ask once more, wider and simpler, before
+        # the page is told there is no evidence: the same query can return nothing on one attempt and plenty on
+        # the next, and an empty market section is the failure a reader notices first.
+        if not rows and str(report.status) not in ("search_unavailable", "unavailable"):
+            log.info("market: first pass returned nothing (%s) for %s, trying a wider query", report.status, product)
+            wider = MarketBrief(product=product, queries=[product, f"{product} reviews", f"{product} pricing alternatives", f"{product} customers"],
+                                max_sources=20)
+            second = client.research(wider)
+            second_rows = _evidence(second)
+            passes = 2
+            if second_rows:
+                rows, report = second_rows, second
+            else:
+                report = second
         meta = {"status": report.status, "sources_read": sum(1 for s in report.sources if s.ok),
-                "queries": report.queries, "notes": report.notes[:4]}
+                "queries": report.queries, "notes": report.notes[:4], "passes": passes}
     except SearchUnavailable as exc:
         rows, meta = [], {"status": "unavailable", "reason": "no search provider is configured", "detail": str(exc)[:160]}
     except Exception as exc:
