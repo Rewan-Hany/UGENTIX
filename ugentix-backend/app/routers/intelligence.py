@@ -53,10 +53,19 @@ def _findings(sim, issues: list[Issue]) -> tuple[list[dict], str]:
     return group_findings(rows), ("regrouped from issue rows" if rows else "none")
 
 
+# The search vendor's own help pages are not sources about the user's product, and one of them has carried text
+# addressed at an AI agent. They never reach the reader as evidence.
+_NOT_A_SOURCE = ("tavily.com", "serper.dev", "brave.com/search")
+
+
 def _evidence(report) -> list[dict]:
     """Market evidence in the flat shape the retrieval layer reads, keeping provenance on every row."""
     rows = []
     for item in getattr(report, "evidence", []) or []:
+        url = getattr(item, "source_url", "") or ""
+        host = url.split("//")[-1].split("/")[0].lower().replace("www.", "")
+        if any(host == bad or host.endswith("." + bad) for bad in _NOT_A_SOURCE):
+            continue
         rows.append({
             "id": getattr(item, "id", "") or f"ev-{len(rows)}",
             "url": getattr(item, "source_url", ""),

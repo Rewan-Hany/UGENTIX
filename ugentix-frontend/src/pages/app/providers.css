@@ -11,3 +11,6 @@
 
 /* The one-sentence answer, before any numbers. */
 .provider-summary { margin: 0 0 var(--space-4); color: var(--color-navy); font-size: var(--text-md); }
+
+/* Whole words, never one letter per line: the recent-events table keeps readable columns at any width. */
+.data-table td.ev-why, .data-table td.ev-what { white-space: normal; word-break: keep-all; overflow-wrap: normal; min-width: 9rem; }

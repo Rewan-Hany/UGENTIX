@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, LoadingState, Tabs, type BadgeTone } from '../../components/ui';
 import { getServiceErrorMessage } from '../../services/applications';
 import { analysisService, type AnalysisDetail, type Dossier, type Progress, type Shot } from '../../services/analyses';
-import { EvidenceViewer, Thumb } from './EvidenceViewer';
+import { EvidenceViewer, shotUrl, useShot, Thumb } from './EvidenceViewer';
 import './analysis.css';
 import { findingLine } from '../../i18n/words';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -451,18 +451,49 @@ const STAGE_AR: Record<string, string> = {
 };
 
 /**
- * The technical detail stays available but folded away: the Arabic screen says what the section is for and what it
- * found, and the raw tables, solver output and model prose open only when someone asks for them.
+ * The problems list carries both pictures on each row: the one where the problem shows, and the page as the
+ * visitor sees it. Small, but legible, with a caption under each.
  */
-function Behind({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function ShotImage({ shot, caption }: { shot: Shot; caption: string }) {
+  const { src, failed } = useShot(shotUrl(shot));
   return (
-    <details className="ux-details an-behind" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>{label}</summary>
-      {open && <div className="an-behind__body">{children}</div>}
-    </details>
+    <figure style={{ margin: 0 }}>
+      {failed
+        ? <p className="an-muted">الصورة مش متاحة.</p>
+        : src
+          ? <img src={src} alt={caption} style={{ width: '100%', borderRadius: 8, border: '1px solid var(--color-border)' }} />
+          : <p className="an-muted">بتتحمّل…</p>}
+      <figcaption className="an-muted" style={{ fontSize: 12, marginTop: 4 }}>{caption}</figcaption>
+    </figure>
   );
 }
+
+function ProblemPictures({ d }: { d: AnalysisDetail }) {
+  const shots = (f: Dossier) => arr((f as { screenshots?: Shot[] }).screenshots);
+  const marked = (f: Dossier) => shots(f).filter((x) => (x as { highlighted?: boolean }).highlighted);
+  const plain = (f: Dossier) => shots(f).filter((x) => !(x as { highlighted?: boolean }).highlighted);
+  const rows = arr(d.analysis?.dossiers).slice(0, 12);
+  if (!rows.length) return null;
+  return (
+    <div className="an-grid" style={{ marginTop: 'var(--space-4)' }}>
+      {rows.map((f) => {
+        const problem = marked(f)[0] ?? shots(f)[0];
+        const page = plain(f)[0] ?? shots(f)[1];
+        if (!problem && !page) return null;
+        return (
+          <Card key={f.finding_id} padding="md">
+            <p style={{ marginBottom: 8 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              {problem && <ShotImage shot={problem} caption="مكان المشكلة في الصفحة" />}
+              {page && <ShotImage shot={page} caption="الصفحة زي ما الزائر شافها" />}
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
 
 /* --------------------------------------------------------------------------------------------- page */
 export function AnalysisPage() {
@@ -585,7 +616,7 @@ export function AnalysisPage() {
         {ar ? (
           <>
             {arSection && <ArabicSections section={arSection} />}
-            <Behind label="شوف التفاصيل التقنية">{tabBody}</Behind>
+            {tab === 'issues' && <ProblemPictures d={detail} />}
           </>
         ) : tabBody}
       </div>

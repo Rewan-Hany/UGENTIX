@@ -178,7 +178,7 @@ def _run(simulation_id: str) -> None:
             limit = 300.0
         threading.Thread(target=_watch, args=(simulation_id, stop, limit + 120), daemon=True).start()
         get_engine().run(config, DbSink(db, sim), stop.is_set)
-        if not stop.is_set() and config.get("market_research", False):
+        if not stop.is_set() and config.get("market_research", True):
             from ..routers.intelligence import _market, _steps, _findings
             from ..models import Application
             from ai_engine.intelligence import analyse

@@ -174,7 +174,9 @@ class NewTestConfiguration(BaseModel):
     selected_agents: list[AgentConfiguration] = Field(min_length=1, max_length=4)
     testing_goals: list[str] = Field(default_factory=list, max_length=20)
     simulation_settings: dict[str, Any] = Field(default_factory=dict)
-    market_research: bool = False
+    # On by default: a run that skips the market layer leaves whole sections with nothing to say, which reads as
+    # broken rather than as a choice. It degrades honestly when no search provider is configured.
+    market_research: bool = True
     market_query: str = Field(default="", max_length=300)
 
     @field_validator("target_url")

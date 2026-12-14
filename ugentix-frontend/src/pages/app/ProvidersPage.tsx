@@ -88,31 +88,23 @@ function ProviderCard({ row, ar }: { row: ProviderRow; ar: boolean }) {
     <Card title={pretty(row.provider)}>
       <dl className="provider-facts">
         <dt>Status</dt><dd><Badge tone={row.configured ? TONE[health.state] ?? 'neutral' : 'neutral'}>{pick(STATE, state, ar)}</Badge></dd>
-        <dt>Model</dt><dd>{row.model || (ar ? 'غير مُعدّ' : 'Not set')}</dd>
+        {!ar && <><dt>Model</dt><dd>{row.model || 'Not set'}</dd></>}
         <dt>API key</dt><dd>{row.configured ? (ar ? 'موجود' : 'Present') : missing}</dd>
         <dt>Calls so far</dt><dd>{health.calls} ({health.successes} {ar ? 'استجاب' : 'answered'}, {health.failures} {ar ? 'فشل' : 'failed'})</dd>
         <dt>Last answered</dt><dd>{health.last_success_at ? formatDateTime(health.last_success_at) : (ar ? 'لا شيء بعد' : 'None yet')}</dd>
       </dl>
       {health.last_error && (
         <Alert tone="warning">
-          <strong>{ar ? 'آخر خطأ' : 'Last error'} ({pick(EVENT_REASON, health.last_error_kind, ar)}).</strong> {health.last_error}
+          <strong>{pick(EVENT_REASON, health.last_error_kind, ar)}.</strong>{' '}
+          {ar
+            ? 'التفاصيل التقنية للخطأ محفوظة في ملف السجل جنب البرنامج، ومش بتتعرض هنا.'
+            : health.last_error}
         </Alert>
       )}
       <p className="settings-note">
         {ar ? 'يستطيع:' : 'Can do:'}{' '}
         {canDo.length ? canDo.map((key) => pick(CAPABILITY, key, ar)).join(ar ? '، ' : ', ') : (ar ? 'لا شيء مُبلَّغ عنه' : 'None reported')}
       </p>
-      <details className="ux-details">
-        <summary>Technical details</summary>
-        <dl className="provider-facts">
-          <dt>Cooldown left</dt><dd>{health.cooldown_remaining_s > 0 ? `${Math.round(health.cooldown_remaining_s)} s` : (ar ? 'لا شيء' : 'None')}</dd>
-          <dt>Circuit breaker opened</dt><dd>{health.circuit_opens}</dd>
-          <dt>Rate limits hit</dt><dd>{health.rate_limit_hits}</dd>
-          <dt>Quota hits</dt><dd>{health.quota_hits}</dd>
-          <dt>Provider id</dt><dd>{row.provider}</dd>
-        </dl>
-        {row.reason && ar && <p className="settings-note" dir="ltr">{row.reason}</p>}
-      </details>
     </Card>
   );
 }
@@ -263,15 +255,6 @@ export function ProvidersPage() {
                   : 'A run stops with its state saved and is reported as incomplete. Nothing is simulated.'}
               </Alert>
             )}
-            <details className="ux-details">
-              <summary>Technical details</summary>
-              <dl className="provider-facts">
-                <dt>Primary</dt><dd>{data.primary}</dd>
-                <dt>Fallback</dt><dd>{data.fallback}</dd>
-                <dt>Retries</dt><dd>{data.retries}</dd>
-                <dt>Exhausted calls</dt><dd>{data.exhausted_calls}</dd>
-              </dl>
-            </details>
           </Card>
           <div className="dash-grid">
             <KeysCard ar={ar} />
@@ -294,26 +277,20 @@ export function ProvidersPage() {
               </table>
               </div>
             )}
-            {data.cost.note && (
-              <details className="ux-details">
-                <summary>Technical details</summary>
-                <p className="settings-note">{data.cost.note}</p>
-              </details>
-            )}
           </Card>
           <Card title="What happened recently">
             {data.events.length === 0 && <p>No switch, retry or recovery has happened yet. When one does, it is listed here with the reason.</p>}
             {data.events.length > 0 && (
               <div className="data-table-wrap">
               <table className="data-table">
-                <thead><tr><th>When</th><th>What happened</th><th>Provider</th><th>Why</th></tr></thead>
+                <thead><tr><th>When</th><th>What happened</th>{!ar && <th>Provider</th>}<th>Why</th></tr></thead>
                 <tbody>
                   {data.events.slice(0, 20).map((event, index) => (
                     <tr key={`${event.at}-${index}`}>
                       <td>{formatDateTime(event.at)}</td>
-                      <td>{pick(EVENT_KIND, event.kind, ar)}{event.to_provider && ` ${ar ? 'إلى' : 'to'} ${event.to_provider}`}</td>
-                      <td>{event.provider || '-'}</td>
-                      <td>{pick(EVENT_REASON, event.reason, ar)}</td>
+                      <td className="ev-what">{ar ? (EVENT_KIND[event.kind]?.[1] ?? 'تغيّر في المزوّد') : pick(EVENT_KIND, event.kind, ar)}{event.to_provider && ` ${ar ? 'إلى' : 'to'} ${ar ? pretty(event.to_provider) : event.to_provider}`}</td>
+                      {!ar && <td>{event.provider || '-'}</td>}
+                      <td className="ev-why">{ar ? (EVENT_REASON[event.reason]?.[1] ?? 'تغيّر في المزوّد') : pick(EVENT_REASON, event.reason, ar)}</td>
                     </tr>
                   ))}
                 </tbody>
