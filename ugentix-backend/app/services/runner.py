@@ -203,7 +203,13 @@ def _run(simulation_id: str) -> None:
             bundle["market_request"] = meta
             bundle["verified_sources"] = len(opened)
             from ai_engine.intelligence.strategy import build as build_strategy
-            bundle["strategy"] = build_strategy(application.application_name, config["target_url"], (opened or evidence), findings, bundle["plan"])
+            names: list[str] = []
+            for row in evidence:
+                for name in (row.get("names") or []):
+                    if name not in names:
+                        names.append(name)
+            bundle["names_seen"] = names[:40]
+            bundle["strategy"] = build_strategy(application.application_name, config["target_url"], (opened or evidence), findings, bundle["plan"], names=names)
             summary["intelligence"] = bundle
             if meta.get("status") != "ok" or not evidence or bundle["strategy"]["status"] != "computed":
                 summary["incomplete"] = True

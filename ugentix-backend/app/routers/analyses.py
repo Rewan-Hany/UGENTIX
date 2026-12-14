@@ -215,6 +215,12 @@ def _shot(issue: Issue, item: dict) -> dict:
     }
 
 
+def _change_ar(code: str) -> str:
+    """How to fix this kind of defect, said in Arabic, from the shared word list."""
+    from .issue_arabic import CHANGE_AR, GENERIC_CHANGE
+    return CHANGE_AR.get(str(code or ""), GENERIC_CHANGE)
+
+
 def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
     """One dossier per distinct finding: what was seen, where, the evidence, and what to do about it."""
     summary = sim.report_summary or {}
@@ -271,6 +277,8 @@ def _dossiers(sim: Simulation, issues: list[Issue]) -> list[dict]:
             "business_impact": "",
             "business_impact_label": "",
             "recommendation": recommendation,
+            # What to change, in Arabic, from the same word list the issue page uses: a reader can act on it.
+            "recommendation_ar": _change_ar(finding.get("code") or getattr(first, "code", "") or ""),
             "recommendation_source": "model" if recommendation else "none",
             "verification": "Run the same test again and compare the two runs.",
             "reproduction": {"status": "not_checked", "detail": "Reproduction was not attempted in this run."},
@@ -357,6 +365,7 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
 
     icp_rows = (strategy.get("sections") or {}).get("icp") or []
     return {
+        "names_seen": ((summary.get("intelligence") or {}).get("names_seen") or []),
         "dossiers": _dossiers(sim, issues),
         # "verified" means the page behind the link was actually opened and read in this run, not that a search
         # engine mentioned it. The page shows that per source, so it has to survive the trip to the screen.

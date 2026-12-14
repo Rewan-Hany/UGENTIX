@@ -516,40 +516,11 @@ function AskCard({ id }: { id: string }) {
   );
 }
 
-function AfterSlot({ shot, id, canRetest }: { shot?: Shot; id: string; canRetest: boolean }) {
-  const navigate = useNavigate();
-  if (shot) return <ShotImage shot={shot} caption="بعد الإصلاح (من جولة إعادة الفحص)" />;
-  return (
-    <figure style={{ margin: 0 }}>
-      <div style={{ minHeight: 96, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center',
-                    justifyContent: 'center', borderRadius: 8, padding: 10, textAlign: 'center',
-                    border: '1px dashed var(--color-border)' }}>
-        <span className="an-muted" style={{ fontSize: 12 }}>
-          لسه مفيش صورة بعد الإصلاح. بتظهر بعد جولة إعادة فحص على الصفحة بعد ما تتصلح، ومش بنحط صورة تقديرية مكانها.
-        </span>
-        {canRetest && (
-          <Button onClick={async () => {
-            try { const r = await analysisService.retest(id, []); navigate(`/analyses/${r.simulation_id}`); } catch { /* stay */ }
-          }}>ابدئي إعادة الفحص</Button>
-        )}
-      </div>
-      <figcaption className="an-muted" style={{ fontSize: 12, marginTop: 4 }}>بعد الإصلاح</figcaption>
-    </figure>
-  );
-}
 
 function ProblemPictures({ d }: { d: AnalysisDetail }) {
   const shots = (f: Dossier) => arr((f as { screenshots?: Shot[] }).screenshots);
   const marked = (f: Dossier) => shots(f).filter((x) => (x as { highlighted?: boolean }).highlighted);
   const plain = (f: Dossier) => shots(f).filter((x) => !(x as { highlighted?: boolean }).highlighted);
-  // A real "after the fix" picture only exists when a re-test ran on the fixed page and recorded one.
-  const retestFindings = arr((d.retest as { findings?: unknown[] } | undefined)?.findings
-    ?? (d.retest as { dossiers?: unknown[] } | undefined)?.dossiers) as Dossier[];
-  const afterShot = (f: Dossier): Shot | undefined => {
-    const code = (f as Dossier & { code?: string }).code ?? f.category ?? '';
-    const match = retestFindings.find((x) => String((x as Dossier & { code?: string }).code ?? x.category ?? '') === String(code));
-    return arr((match as { screenshots?: Shot[] } | undefined)?.screenshots)[0];
-  };
   const rows = arr(d.analysis?.dossiers).slice(0, 12);
   if (!rows.length) return null;
   return (
@@ -560,10 +531,14 @@ function ProblemPictures({ d }: { d: AnalysisDetail }) {
         if (!problem && !page) return null;
         return (
           <Card key={f.finding_id} padding="md">
-            <p style={{ marginBottom: 8 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
+            <p style={{ marginBottom: 6 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
+            <p style={{ marginBottom: 4 }}>
+              <strong>اللي محتاج يتصلح:</strong> {(f as Dossier & { recommendation_ar?: string }).recommendation_ar
+                || 'راجع الجزء ده من الصفحة، وظبّط اللي ناقص.'}
+            </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               {problem && <ShotImage shot={problem} caption="مكان المشكلة (مقرّب ومحدَّد بالإطار الأحمر)" zoom />}
-              <AfterSlot shot={afterShot(f)} id={d.analysis_id} canRetest={d.status !== 'running'} />
+              {page && <ShotImage shot={page} caption="الصفحة كاملة زي ما الزائر شافها" />}
             </div>
           </Card>
         );

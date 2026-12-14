@@ -63,7 +63,7 @@ def validate(raw, evidence, findings):
     return result
 
 
-def build(product, target_url, evidence, findings, plan, client=None):
+def build(product, target_url, evidence, findings, plan, client=None, names=None):
     if not evidence:
         return {'status': 'unavailable', 'reason': 'No live market evidence.'}
     try:
@@ -71,7 +71,8 @@ def build(product, target_url, evidence, findings, plan, client=None):
         compact = _compact_evidence(evidence)
         if not compact:
             return {'status': 'unavailable', 'reason': 'No live market evidence with a source URL.'}
-        payload = {'product': product, 'url': target_url, 'evidence': compact,
+        named = [str(n)[:80] for n in (names or []) if str(n).strip()][:25]
+        payload = {'product': product, 'url': target_url, 'evidence': compact, 'names_seen_in_sources': named,
                    'findings': _compact_findings(findings),
                    'selected_fixes': [str(x.get('finding_id') or x.get('title') or '')[:80]
                                       for x in (plan or {}).get('selected', [])][:8]}
@@ -82,7 +83,10 @@ def build(product, target_url, evidence, findings, plan, client=None):
         if missing:
             # One more pass, aimed only at the sections that came back empty, before the plan is called partial.
             try:
-                retry_prompt = ('You are a product marketing analyst. Return JSON only. Every key must be a non-empty '
+                retry_prompt = ('You are a product marketing analyst writing for an Arabic-speaking product owner. '
+                                'Write every text value in simple Egyptian Arabic, keeping product and source names as they are. '
+                                'Name specific universities, platforms or companies from names_seen_in_sources wherever you can. '
+                                'Return JSON only. Every key must be a non-empty '
                                 'array of objects with text, evidence_ids, finding_ids. Cite only these evidence ids: '
                                 + ', '.join(str(e['id']) for e in compact[:40]) +
                                 '. Keys: ' + ', '.join(missing) + '. If a key truly cannot be supported by the '

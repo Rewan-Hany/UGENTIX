@@ -490,6 +490,9 @@ def _composed(detail: dict) -> dict:
         opened_links = {str(e.get("opened_url") or "") for e in ev_items if e.get("verified") and e.get("opened_url")}
         basis += (f"، واتفتح منهم {_num(len(opened_links))} لينك واتقرا فعلًا" if opened_links
                   else "، ومفيش لينك اتفتح للتحقق")
+        names_seen = [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
+        if names_seen:
+            points += ["أسماء ظهرت فعلًا في الصفحات اللي اتقرت: " + "، ".join(names_seen[:6]) + "."]
         points += [f"{_conf_word(pct)} في قراية السوق: {basis}. جولة تانية بمصادر أكتر أو فتح لينكات أكتر هيرفعها.",
                    "اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
                    "كل مصدر متسجّل باسمه ولينكه، وتقدري ترجعي له في أي وقت."]

@@ -58,6 +58,45 @@ def _findings(sim, issues: list[Issue]) -> tuple[list[dict], str]:
 _NOT_A_SOURCE = ("tavily.com", "serper.dev", "brave.com/search")
 
 
+_STOP = {"The", "This", "That", "Our", "Your", "About", "Contact", "Home", "Read", "More", "View", "Search",
+         "Cookie", "Privacy", "Policy", "Terms", "Login", "Sign", "Register", "Apply", "Menu", "News", "Blog",
+         "All", "New", "Page", "Site", "Web", "Share", "Follow", "Download", "Click", "Learn", "Study", "Skip",
+         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+         "November", "December", "Egypt", "Cairo", "English", "Arabic", "Sunday", "Monday", "Tuesday",
+         "Wednesday", "Thursday", "Friday", "Saturday"}
+
+
+def _names_in(html: str) -> list[str]:
+    """Proper names that appear on an opened page: universities, platforms, companies.
+
+    Only sequences of capitalised words that are not sentence starters or boilerplate, so what comes out is a name
+    a reader could search for, not a generic phrase.
+    """
+    import re
+
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", " ", html or "", flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", text)
+    found: dict[str, int] = {}
+    for match in re.finditer(r"\b([A-Z][A-Za-z&.'-]+(?:\s+[A-Z][A-Za-z&.'-]+){0,3})\b", text):
+        name = match.group(1).strip()
+        words = name.split()
+        if words[0] in _STOP or len(name) < 4:
+            continue
+        if all(w in _STOP for w in words):
+            continue
+        if re.fullmatch(r"[A-Z]{2,5}", name):  # an acronym alone says nothing about a competitor
+            continue
+        found[name] = found.get(name, 0) + 1
+    ranked = sorted(found.items(), key=lambda kv: -kv[1])
+    # Only a name that identifies an institution or a company is worth carrying: a page heading like "Identifying
+    # Gaps" or "Analytics Platform" is prose, not a competitor, and putting it in the plan would be filler again.
+    institutional = ("University", "Universities", "College", "Institute", "Academy", "School", "Polytechnic",
+                     "جامعة", "كلية", "معهد", "أكاديمية", "Inc", "Ltd", "LLC", "Group", "Holding")
+    names = [name for name, _ in ranked if any(word in name for word in institutional)]
+    return names[:14]
+
+
 _OPEN_BUDGET_SECONDS = 25.0
 
 
@@ -98,6 +137,8 @@ def _open_sources(rows: list[dict], limit: int = 24) -> tuple[list[dict], dict]:
                 row["verified"] = bool(ok)
                 row["opened_url"] = str(resp.url)
                 row["opened_chars"] = len(body)
+                if ok:
+                    row["names"] = _names_in(body)[:12]
             except Exception as exc:  # noqa: BLE001 - an unopened link is a fact, not a crash
                 row["open_error"] = type(exc).__name__
             seen[url] = {"verified": row["verified"], "opened_url": row["opened_url"],
@@ -141,6 +182,26 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
         rows = _evidence(report)
         rows, opening = _open_sources(rows)
         passes = 1
+        # If the pages opened so far do not name anyone the product is up against, the section cannot say anything
+        # concrete. Go and open pages that name competitors instead of describing the category.
+        if len({n for r in rows for n in (r.get("names") or [])}) < 3:
+            named_brief = MarketBrief(product=product, max_sources=14, queries=[
+                "best private universities in Egypt", "أفضل الجامعات الخاصة في مصر",
+                f"{product} competitors Egypt", "higher education market Egypt universities list",
+                f"alternatives to {product}"])
+            try:
+                named_report = client.research(named_brief)
+                named_rows = _evidence(named_report)
+                if named_rows:
+                    named_rows, named_opening = _open_sources(named_rows, limit=14)
+                    seen_urls = {str(r.get("url")) for r in rows}
+                    rows += [r for r in named_rows if str(r.get("url")) not in seen_urls]
+                    passes += 1
+                    opening = {"opened": opening.get("opened", 0) + named_opening.get("opened", 0),
+                               "verified": opening.get("verified", 0) + named_opening.get("verified", 0),
+                               "sources": len(rows)}
+            except Exception as exc:  # noqa: BLE001 - a missing competitor pass must not lose the market read
+                log.info("market: competitor pass skipped (%s)", type(exc).__name__)
         # A search that comes back empty is not the end of the section. Ask once more, wider and simpler, before
         # the page is told there is no evidence: the same query can return nothing on one attempt and plenty on
         # the next, and an empty market section is the failure a reader notices first.
