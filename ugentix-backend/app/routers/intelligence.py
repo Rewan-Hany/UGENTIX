@@ -4,6 +4,7 @@ Everything returned here is computed from what the run recorded, plus whatever a
 When a dependency or a credential is missing the section says so instead of filling the gap.
 """
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -91,6 +92,39 @@ _SECTION_QUERIES = {
 }
 
 
+_NAME_PHRASE = re.compile(r"(?:جامعة|الجامعة|أكاديمية|الأكاديمية)\s+[\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?")
+_NAME_STOP = {"الخاصة", "الحكومية", "الأهلية", "الدولية", "المصرية", "في", "من", "على", "التي", "اللي", "مصر",
+              "القاهرة", "الجديدة", "المعتمدة", "الرائدة", "الكبرى", "العالمية", "الأجنبية", "التكنولوجية"}
+
+
+def _names_on_page(url: str, timeout: float = 8.0) -> list[str]:
+    """The institutions a page names, read from the page itself rather than from a one-line summary of it.
+
+    A list page ("أفضل الجامعات الخاصة في مصر") carries its universities in the body, and the market layer keeps a
+    single claim from it, so the names would otherwise never reach the plan.
+    """
+    import re as _re
+    try:
+        import httpx
+        response = httpx.get(url, timeout=timeout, follow_redirects=True,
+                             headers={"user-agent": "Mozilla/5.0 (compatible; UGENTIX/1.0)"})
+        if response.status_code != 200:
+            return []
+        text = _re.sub(r"<[^>]+>", " ", response.text)
+    except Exception:  # noqa: BLE001 - a page that will not open simply adds no names
+        return []
+    found: list[str] = []
+    for match in _NAME_PHRASE.finditer(text):
+        phrase = match.group(0).split(" و")[0].strip()
+        head = phrase.split()[1] if len(phrase.split()) > 1 else ""
+        if not head or head in _NAME_STOP or phrase in found:
+            continue
+        found.append(phrase)
+        if len(found) >= 8:
+            break
+    return found
+
+
 def _section_search(product: str, sections: list[str], target_url: str = "") -> list[dict]:
     """Go and find sources for the sections that came out empty, instead of telling the reader to go find them.
 
@@ -113,6 +147,12 @@ def _section_search(product: str, sections: list[str], target_url: str = "") -> 
         if row.get("verified") and url and url not in seen:
             seen.append(url)
             out.append(row)
+    # The names a list page carries are in its body, not in the one line the market layer kept from it.
+    for row in out[:3]:
+        names = _names_on_page(str(row.get("url") or ""))
+        if names:
+            row["snippet"] = (str(row.get("snippet") or "") + " " + " و".join(names)).strip()[:600]
+            row["names"] = names
     return out
 
 
