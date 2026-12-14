@@ -98,7 +98,8 @@ def _market(query: str, product: str, *, source_urls=(), target_url: str = "", i
         report = client.research(brief)
         rows = _evidence(report)
         meta = {"status": report.status, "sources_read": len({row["url"] for row in rows}),
-                "queries": report.queries if report.search else [], "notes": report.notes[:4],
+                "queries": [result.query for result in report.search if result.attempts or result.provider],
+                "notes": report.notes[:4],
                 "providers": sorted({s.provider for s in report.search if s.provider})}
     except SearchUnavailable as exc:
         rows, meta = [], {"status": "unavailable", "reason": "no search provider is configured", "detail": str(exc)[:160]}
@@ -109,6 +110,38 @@ def _market(query: str, product: str, *, source_urls=(), target_url: str = "", i
         if client is not None:
             client.close()
     return rows, meta
+
+
+def research_product(query, product, target_url, *, source_urls=(), should_stop=lambda: False):
+    """Use the same independent audience search for new runs and report refreshes."""
+    from ai_engine.market.types import domain_of
+    from ai_engine.intelligence.strategy import _compact_evidence
+    host = domain_of(target_url).removeprefix("www.")
+    rows, meta = _market(query, product, target_url=target_url, source_urls=source_urls)
+    if should_stop():
+        return rows, meta
+    # The product name is often just a hostname. Prefer the publisher in the page metadata.
+    product_rows = [r for r in _compact_evidence(rows, target_url, query) if r["kind"] == "product"]
+    brand = next((r["title"] for r in product_rows if r["title"] and "." not in r["title"]), "")
+    brand = " ".join((brand or (product if "." not in product else host.split(".")[0])).replace('"', '').split())[:70]
+    focus = f'"{brand}" {host}'
+    questions = [f'{focus} customer reviews "my experience" problems reasons for choosing',
+                 f'"{brand}" تجارب المستخدمين أسباب الاختيار العيوب والتقييمات',
+                 f'"{brand}" customer interviews user survey purchase motivations barriers case study']
+    extra, detail = _market(questions[0], product, target_url=target_url, independent=True, follow_up=questions)
+    merged = {r["id"]: r for r in rows + extra}
+    passages = list(merged.values())
+    buyer_pages = {r["url"] for r in _compact_evidence(passages, target_url, query)
+                   if r["kind"] in ("buyer", "buyer_research")}
+    queries = detail.get("queries") or []
+    return passages, {**meta, "status": meta.get("status") if rows else detail.get("status", "unavailable"),
+                      "queries": (meta.get("queries") or []) + queries,
+                      "providers": sorted(set((meta.get("providers") or []) + (detail.get("providers") or []))),
+                      "sources_read": len({r["url"] for r in passages if r["verified"]}),
+                      "icp_search": {"queries": queries, "providers": detail.get("providers") or [],
+                                     "status": detail.get("status", "unavailable"),
+                                     "pages_read": len({r["url"] for r in extra if r["verified"]}),
+                                     "buyer_pages_considered": len(buyer_pages)}}
 
 
 @router.get("/reports/{report_id}/intelligence")
@@ -132,8 +165,9 @@ def report_intelligence(report_id: str, market: bool = False, query: str = Query
 
     evidence: list[dict] = []
     market_meta: dict[str, Any] = {"status": "not_requested"}
-    if market and query.strip():
-        evidence, market_meta = _market(query.strip(), application.application_name, target_url=application.target_url)
+    if market:
+        query = query.strip() or f"{application.application_name} customer experience reviews and alternatives"
+        evidence, market_meta = research_product(query, application.application_name, application.target_url)
 
     questions = [f"{f.get('code')} {f.get('description', '')}"[:200] for f in findings[:6]]
     if market and query.strip():

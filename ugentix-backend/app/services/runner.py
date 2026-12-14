@@ -190,29 +190,16 @@ def _run(simulation_id: str) -> None:
         watch(420, done)
         try:
             if not stop.is_set() and config.get("market_research", True):
-                from ..routers.intelligence import _market, _steps, _findings
+                from ..routers.intelligence import research_product, _steps, _findings
                 from ..models import Application
                 from ai_engine.intelligence import analyse
                 application = db.get(Application, sim.application_id)
                 from ai_engine.intelligence.market_rag import domain_of
-                from ai_engine.intelligence.strategy import _compact_evidence
                 host = domain_of(config["target_url"])
                 subject = " ".join(dict.fromkeys([application.application_name, host]))
                 query = config.get("market_query") or f"{subject} competitors customer needs pricing reviews"
-                evidence, meta = _market(query, application.application_name, target_url=config["target_url"])
-                passages = _compact_evidence(evidence, config["target_url"], query)
-                if not stop.is_set() and not any(r["kind"] in ("buyer", "buyer_research") for r in passages):
-                    brand = host.removeprefix("www.").split(".")[0]
-                    follow_up = [f'"{brand}" "my experience" OR "I ordered" OR "I tried" reviews',
-                                 f'"{brand}" customer survey customer preferences case study',
-                                 f'"{brand}" reviews recommendations alternatives site:reddit.com']
-                    retry, extra = _market(query, subject, target_url=config["target_url"],
-                                           independent=True, follow_up=follow_up)
-                    evidence = list({r["id"]: r for r in evidence + retry}.values())
-                    meta = {**(extra if retry else meta), "queries": meta.get("queries", []) + extra.get("queries", []),
-                            "providers": sorted(set(meta.get("providers", []) + extra.get("providers", []))),
-                            "follow_up_status": extra.get("status"),
-                            "sources_read": len({r["url"] for r in evidence if r["verified"]})}
+                evidence, meta = research_product(query, application.application_name, config["target_url"],
+                                                  should_stop=stop.is_set)
                 summary = dict(sim.report_summary or {})
                 findings, _ = _findings(sim, list(db.scalars(select(Issue).where(Issue.simulation_id == simulation_id))))
                 steps = _steps(sim)

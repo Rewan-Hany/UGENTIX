@@ -62,7 +62,7 @@ VENDOR_CUES = ("our platform", "book a demo", "request a demo", "free trial", "g
 
 
 BUYER_ACCOUNT_CUES = ("i bought", "i ordered", "i used", "i tried", "i had", "my order", "my experience",
-                      "we bought", "we tried", "اشتريت", "طلبت", "جربت", "جرّبت", "استخدمت", "تجربتي", "وصلني")
+                      "we bought", "we tried", "i chose", "i switched", "we switched", "i enrolled", "i applied", "اخترت", "اشتركت", "واجهت", "قدمت على", "سجلت في", "اشتريت", "طلبت", "جربت", "جرّبت", "استخدمت", "تجربتي", "وصلني")
 
 
 def classify_voice(text: str) -> dict:

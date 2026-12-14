@@ -293,7 +293,13 @@ class ClaimExtractor:
         title_keys = {normalize_space(page.title).lower()}
         title_keys.update(normalize_space(text).lower() for level, text in page.headings if level == 1)
         title_keys.discard("")
-        for sentence in split_sentences(page.text):
+        # Long articles often place the customer interviews below the opening paragraphs.
+        from ..intelligence.market_rag import BUYER_ACCOUNT_CUES
+        sentences = split_sentences(page.text)
+        def buyer_quote(sentence):
+            low = sentence.casefold()
+            return any(cue in low for cue in BUYER_ACCOUNT_CUES)
+        for sentence in sorted(sentences, key=buyer_quote, reverse=True):
             if len(items) >= self.max_claims:
                 break
             text = normalize_space(sentence)

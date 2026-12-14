@@ -381,6 +381,11 @@ function Proposal({ row, evidence, ar }: { row: any; evidence: Record<string, an
   return (
     <article className="an-proposal">
       <h3>{row.text}</h3>
+      {row.trigger && <p><strong>{ar ? 'دافع القرار' : 'Decision trigger'}</strong> {row.trigger}</p>}
+      {row.barrier && <p><strong>{ar ? 'العائق' : 'Barrier'}</strong> {row.barrier}</p>}
+      {row.channel && <p><strong>{ar ? 'القناة' : 'Channel'}</strong> {row.channel}</p>}
+      {row.message && <blockquote>{row.message}</blockquote>}
+      {row.control && <p><strong>{ar ? 'هنقارن بإيه؟' : 'Control'}</strong> {row.control}</p>}
       {row.why && <p><strong>{ar ? 'الأساس من البحث' : 'Research basis'}</strong> {row.why}</p>}
       {row.action && <p><strong>{ar ? 'التنفيذ' : 'Action'}</strong> {row.action}</p>}
       {row.measure && <p><strong>{ar ? 'طريقة القياس' : 'How to measure'}</strong> {row.measure}</p>}
@@ -398,10 +403,24 @@ function Icp({ d }: { d: AnalysisDetail }) {
   const coverage = d.analysis?.research_coverage || {};
   const ev = evidenceById(d);
   const hasIndependent = coverage.independent_pages > 0;
+  const search = d.analysis?.market_request?.icp_search;
+  const problem = d.analysis?.strategy?.section_errors?.icp;
   return (
     <div className="an-grid">
       <Section title={ar ? 'ملف العميل المثالي (ICP)' : 'Ideal customer profile (ICP)'}>
-        {!hypotheses.length && !segments.length ? <Alert tone="warning">
+        {search && <div>
+          <p>{ar ? `بحث الجمهور · ${arr(search.queries).length} استعلامات · ${search.pages_read} صفحات خارجية مقروءة`
+            : `Audience research · ${arr(search.queries).length} queries · ${search.pages_read} external pages read`}</p>
+          {arr(search.queries).length > 0 && <details className="ux-details">
+            <summary>{ar ? 'عبارات البحث عن العملاء' : 'Audience queries'} · {arr(search.providers).join(', ')}</summary>
+            <List items={search.queries} />
+          </details>}
+        </div>}
+        {!search && <p>{ar ? 'مفيش سجل بحث جمهور منفصل للجولة دي. استخدمي تحديث البحث أسفل الصفحة.' : 'No separate audience search was recorded. Use the research form below.'}</p>}
+        {!hypotheses.length && problem && problem !== 'insufficient_buyer_evidence' ? <Alert tone="warning">
+          {problem === 'provider_limit' ? (ar ? 'مزوّد الكتابة وصل لحد الاستخدام أثناء إعداد الملف.' : 'The profile writer hit a provider limit.')
+            : (ar ? 'اتجمعت نصوص، لكن النموذج ما رجّعش فرضية مكتملة مرتبطة بدليل مقبول.' : 'Passages were retrieved but the writer returned no supported profile.')}
+        </Alert> : !hypotheses.length && !segments.length ? <Alert tone="warning">
           {hasIndependent
             ? (ar ? 'اتقرت مصادر خارجية، لكن لسه مفيش أدلة كفاية تربط مجموعة عملاء محددة باحتياج وسبب للشراء.' : 'External sources were read. Evidence is still insufficient to connect a specific group of buyers to a need and purchase trigger.')
             : (ar ? 'البحث لسه ما جابش صفحات خارجية مقروءة فيها تجارب مشترين. صفحات المنتج توضح المعروض، وتجارب المشترين هي اللي تساعدنا نحدد مين بيشتري وليه.' : 'The research has not retrieved external buyer experiences. Product pages describe the offer. Buyer experiences help establish who buys and why.')}
@@ -432,7 +451,8 @@ function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: strin
   const ar = language === 'ar';
   const st = d.analysis?.strategy || {};
   const ev = evidenceById(d);
-  const limit = st.reason_code === 'provider_limit' || /rate_limit|quota_exhausted/.test(st.reason ?? '');
+  const retained = keys.some(key => arr(st.retained_sections).includes(key)) || st.refresh_failure;
+  const limit = st.section_errors?.marketing === 'provider_limit' || st.reason_code === 'provider_limit' || /rate_limit|quota_exhausted/.test(st.reason ?? '');
   const evidenceCount = Object.values(ev).filter((e: any) => e.verified).length;
   const marketSkipped = d.analysis?.market_request?.status === 'not_requested';
   const entries = keys.map((key) => [key, arr(st.sections?.[key]).filter((row) =>
@@ -450,6 +470,9 @@ function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: strin
     <div className="an-grid">
       <Section title={title}>
         <p>{ar ? `نصوص اتقرت من المصادر: ${evidenceCount}` : `Passages read at source: ${evidenceCount}`}</p>
+        {retained && <Alert tone="warning">{ar ? 'بعض المقترحات محفوظة من البحث السابق لأن التحديث لم يستبدلها.' : 'Some proposals were retained from the previous search.'}</Alert>}
+        {keys.includes('channels') && entries.length > 0 && !entries.some(([k]) => k === 'channels') &&
+          <Alert tone="warning">{ar ? 'الخطة جزئية. مفيش تجربة قناة مكتملة ومدعومة بمصدر.' : 'Partial plan. No supported acquisition experiment was returned.'}</Alert>}
         {!entries.length && <Alert tone="warning">{explanation}{' '}
           <a href="#report-market-research">{ar ? 'حدّثي البحث والخطة' : 'Refresh research and plan'}</a>
         </Alert>}
@@ -467,9 +490,7 @@ function Strategy({ d, keys, title, onIssues }: { d: AnalysisDetail; keys: strin
   );
 }
 
-function Plan({ d, onUpdate, onIssues, onVisitors }: {
-  d: AnalysisDetail; onUpdate: () => Promise<void>; onIssues: () => void; onVisitors: () => void;
-}) {
+function Plan({ d, onIssues }: { d: AnalysisDetail; onIssues: () => void }) {
   const { language } = useLanguage();
   const ar = language === 'ar';
   const [sel, setSel] = useState(0);
@@ -478,8 +499,15 @@ function Plan({ d, onUpdate, onIssues, onVisitors }: {
   const current = scenarios[sel] ?? scenarios[0];
   return (
     <div className="an-grid">
-      <Roadmap d={d} onUpdate={onUpdate} onIssues={onIssues} onVisitors={onVisitors} />
+      {!current && <Section title={ar ? 'أولويات التحسين' : 'Optimization priorities'}>
+        <p>{p?.status === 'nothing_to_plan'
+          ? (ar ? 'الفحص ما سجّلش مشاكل نقدر نرتّبها حسب المجهود.' : 'No findings were recorded to prioritize.')
+          : (ar ? 'حساب الأولويات غير متاح للجولة دي. راجعي نتائج الفحص.' : 'Priorities could not be calculated for this run.')}</p>
+        <Button variant="secondary" onClick={onIssues}>{ar ? 'نتائج الفحص' : 'Review findings'}</Button>
+      </Section>}
       {current && <Section title={ar ? 'ترتيب الإصلاحات حسب المجهود' : 'Repair priorities by effort'}>
+        <p>{ar ? 'قارني الوقت المتاح بالإصلاحات اللي هتدخل في كل سيناريو. الساعات تقديرية.' : 'Compare which repairs fit each time budget. Hours are estimates.'}</p>
+        <Badge tone="neutral">{arr(current.selected).reduce((n: number, r: any) => n + Number(r.effort_hours || 0), 0).toFixed(1)} {ar ? 'ساعة مقدّرة' : 'estimated hours'}</Badge>
         {scenarios.length > 1 && <div className="an-toolbar" role="group" aria-label={ar ? 'اختيار السيناريو' : 'Choose scenario'}>
           {scenarios.map((scenario, i) => <Button key={i} aria-pressed={current === scenario}
             variant={current === scenario ? 'primary' : 'secondary'} onClick={() => {
@@ -499,7 +527,7 @@ function Plan({ d, onUpdate, onIssues, onVisitors }: {
             <th>{ar ? 'الأولوية' : 'Priority'}</th></tr></thead>
           <tbody>{[...arr(current.selected), ...arr(current.postponed)].map((row, index) =>
             <tr key={row.id || row.finding_id || index}>
-              <td>{row.title}</td><td>{row.effort_hours ?? '—'}</td>
+              <td>{arr(d.analysis?.dossiers).find(f => f.finding_id === row.finding_id)?.context?.[ar ? 'ar' : 'en']?.title || row.title}</td><td>{row.effort_hours ?? '—'}</td>
               <td>{index < arr(current.selected).length ? (ar ? 'ضمن الخطة' : 'Scheduled') : (ar ? 'مؤجل' : 'Postponed')}</td>
             </tr>)}</tbody>
         </table></div>
@@ -526,9 +554,6 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
   const plan = d.analysis?.action_plan;
   const items = arr(plan?.items);
   const findings = arr(d.analysis?.dossiers).filter((f) => f.context?.kind === 'finding');
-  const ordered = arr(d.analysis?.plan?.roadmap).filter((r) => r.kind === 'fix' && r.category === 'product');
-  const fromReport = ordered.map((r) => findings.find((f) => f.finding_id === r.id)).filter(Boolean);
-  const fallback = (fromReport.length ? fromReport : findings).slice(0, 6);
   const status = state || plan?.status || '';
   const visitorsStopped = Object.values(d.simulation.agents).some((value) => value === 'stopped');
   const reason = status === 'provider_unavailable'
@@ -550,6 +575,7 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
   };
   return <div className="an-grid">
     <Section title={ar ? 'خطة العمل' : 'Action plan'}>
+      <p>{ar ? 'لكل مهمة راجعي سببها، نفّذي الإصلاح على الصفحة المحددة، وبعدها اختبري معيار النجاح.' : 'Use each task to implement and verify a change on the affected page.'}</p>
       {findings.length > 0 && <Button onClick={() => void generate()} disabled={busy}>
         {busy ? (ar ? 'جاري كتابة الخطة…' : 'Writing the plan…') :
           items.length ? (ar ? 'حدّث خطة العمل' : 'Refresh action plan') : (ar ? 'اكتب خطة العمل من الأدلة' : 'Write a plan from the evidence')}
@@ -562,7 +588,7 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
             'The run found no repairable issue. Review the visitor journeys for what was tested.')}</p>
         <Button variant="secondary" onClick={onVisitors}>{ar ? 'افتحي حالة الزوار' : 'Open visitor status'}</Button>
       </>}
-      {!items.length && fallback.length > 0 && <h3>{ar ? 'خطوات الإصلاح المسجّلة في التقرير' : 'Repair steps from the report'}</h3>}
+      {!items.length && findings.length > 0 && <h3>{ar ? 'خطوات الإصلاح المسجّلة في التقرير' : 'Repair steps from the report'}</h3>}
       <ol>
         {items.length ? items.map((row) => <li className="an-proposal" key={row.finding_id}>
           <h3>{row.title}</h3>
@@ -570,7 +596,7 @@ function Roadmap({ d, onUpdate, onIssues, onVisitors }: {
           <p><strong>{ar ? 'التنفيذ' : 'Action'}</strong> {row.action}</p>
           <p><strong>{ar ? 'معيار نجاح الإصلاح' : 'Pass condition'}</strong> {row.verify}</p>
           <a href={externalUrl(row.page)} target="_blank" rel="noopener noreferrer"><bdi>{row.page}</bdi></a>
-        </li>) : fallback.map((f) => {
+        </li>) : findings.map((f) => {
           const c = f.context?.[ar ? 'ar' : 'en'];
           return <li className="an-proposal" key={f.finding_id}>
             <h3>{c?.title || f.title}</h3><p>{c?.fix || f.recommendation || f.explanation}</p>
@@ -667,13 +693,13 @@ function Summary({ d, go, onOpen }: { d: AnalysisDetail; go: (t: string) => void
 }
 
 const TABS = [['summary', 'Summary'], ['overview', '1. Product'], ['health', '2. Health'], ['issues', '3. Issues'], ['simulation', '4. Users'], ['market', '5. Market'], ['competitors', '6. Competitors'],
-  ['icp', '7. Customers'], ['marketing', '8. Marketing'], ['growth', '9. Growth'], ['plan', '10. Plan'], ['roadmap', '11. Roadmap'], ['retest', '12. Re-test']] as const;
+  ['icp', '7. Customers'], ['marketing', '8. Marketing'], ['growth', '9. Growth'], ['plan', '10. Optimization'], ['roadmap', '11. Action plan'], ['retest', '12. Re-test']] as const;
 
 
 const TABS_AR: Record<string, string> = {
   summary: 'الخلاصة', overview: 'المنتج', health: 'صحة المنتج', issues: 'المشاكل والأدلة',
   simulation: 'رحلات المستخدمين', market: 'السوق', competitors: 'المنافسون', icp: 'العميل المثالي (ICP)',
-  marketing: 'خطة التسويق', growth: 'فرص النمو', plan: 'خطة التحسين', roadmap: 'خريطة العمل', retest: 'إعادة الاختبار',
+  marketing: 'خطة التسويق', growth: 'فرص النمو', plan: 'خطة التحسين', roadmap: 'خطة العمل', retest: 'إعادة الاختبار',
 };
 
 const STAGE_AR: Record<string, string> = {
@@ -778,7 +804,7 @@ export function AnalysisPage() {
           {tab === 'icp' && <Icp d={detail} />}
           {tab === 'marketing' && <Strategy d={detail} title={ar ? 'خطة التسويق' : 'Marketing plan'} keys={['positioning', 'usp', 'channels', 'content', 'pricing', 'kpis']} onIssues={() => setTab('issues')} />}
           {tab === 'growth' && <Strategy d={detail} title={ar ? 'فرص النمو' : 'Growth opportunities'} keys={['seo', 'roadmap', 'kpis']} onIssues={() => setTab('issues')} />}
-          {tab === 'plan' && <Plan d={detail} onUpdate={load} onIssues={() => setTab('issues')} onVisitors={() => setTab('simulation')} />}
+          {tab === 'plan' && <Plan d={detail} onIssues={() => setTab('issues')} />}
           {tab === 'roadmap' && <Roadmap d={detail} onUpdate={load} onIssues={() => setTab('issues')} onVisitors={() => setTab('simulation')} />}
           {tab === 'retest' && <Retest d={detail} marked={marked} onOpen={(s, b) => setOpen({ shot: s, before: b })} />}
     </>

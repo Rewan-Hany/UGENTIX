@@ -144,19 +144,16 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
                          detail=f"{len(market.get('evidence') or [])} evidence item(s) with a source",
                          detail_ar=f"{len(market.get('evidence') or [])} مصدر بمصدره",
                          error="", hint=market_hint, hint_ar=market_hint_ar))
-    stages.append(_stage("customers", STAGE_LABELS[5][1], DONE if segments else UNAVAILABLE,
-                         detail=f"{len(segments)} segment(s) from the retrieved evidence" if segments else "no segments were derived",
-                         detail_ar=f"{len(segments)} مجموعة عملاء من المصادر اللي اتقرت" if segments else "ما طلعتش مجموعات",
-                         hint="" if segments else "Segments need retrieved market evidence.",
-                         hint_ar="" if segments else "المجموعات محتاجة مصادر من بحث السوق، والبحث لسه ما رجّعش حاجة."))
-    stages.append(_stage("marketing", STAGE_LABELS[6][1], strategy.get("status") or UNAVAILABLE,
-                         detail=(f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} evidence-linked proposal(s)"
-                                 if strategy.get("status") in ("computed", "partial") else "the plan could not be written in this run"),
-                         detail_ar=(f"{sum(len(v) for v in (strategy.get('sections') or {}).values())} اقتراح مربوط بمصدر"
-                                    if strategy.get("status") in ("computed", "partial") else "الخطة ما اتكتبتش في الجولة دي"),
-                         error="",
-                         hint="" if strategy.get("status") in ("computed", "partial") else "The plan needs a model call and market evidence.",
-                         hint_ar="" if strategy.get("status") in ("computed", "partial") else "الخطة محتاجة مصادر من بحث السوق، وبعدها الموديل يكتبها."))
+    sections = strategy.get("sections") or {}
+    audiences = len(segments) + len(sections.get("icp") or [])
+    proposals = sum(len(sections.get(k) or []) for k in ("positioning", "channels", "content", "usp", "pricing", "kpis"))
+    ready = sections.get("positioning") and sections.get("channels")
+    stages.append(_stage("customers", STAGE_LABELS[5][1], DONE if audiences else UNAVAILABLE,
+                         detail=f"{audiences} audience hypotheses and segments",
+                         detail_ar=f"{audiences} فرضيات وشرائح من مصادر الجمهور"))
+    stages.append(_stage("marketing", STAGE_LABELS[6][1], DONE if ready else "partial" if proposals else UNAVAILABLE,
+                         detail=f"{proposals} evidence-linked marketing proposals",
+                         detail_ar=f"{proposals} مقترحات تسويق بمصادر"))
     stages.append(_stage("growth", STAGE_LABELS[7][1], DONE if (plan.get("market_effect") or {}).get("reason") else UNAVAILABLE,
                          detail=str((plan.get("market_effect") or {}).get("reason") or ""),
                          detail_ar="اتحسب أثر السوق على ترتيب الإصلاحات" if (plan.get("market_effect") or {}).get("reason") else ""))
@@ -182,7 +179,7 @@ def _pipeline(sim: Simulation, issues: list[Issue]) -> dict:
             key = stage["key"]
             if key in ("market", "customers", "growth", "plan", "roadmap") and not intel and researching:
                 running = key == "market" and visitors_done
-            elif key == "marketing" and not strategy and researching:
+            elif key in ("marketing", "customers") and not strategy and researching:
                 running = bool(intel)
             elif key == "report":
                 running = visitors_done and (not researching or bool(strategy))
@@ -544,7 +541,7 @@ _researching: set[str] = set()
 @router.post("/analyses/{analysis_id}/research")
 def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depends(current_user),
                      db: Session = Depends(get_db)):
-    from .intelligence import _findings, _market
+    from .intelligence import _findings, research_product
     from ai_engine.intelligence import market_rag
     from ai_engine.intelligence.strategy import build
 
@@ -562,11 +559,11 @@ def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depen
             raise ApiError(409, "research_in_progress", "Research is already running for this report.")
         _researching.add(analysis_id)
     try:
-        evidence, metadata = _market(query, name, target_url=target, source_urls=body.source_urls, independent=True)
+        evidence, metadata = research_product(query, name, target, source_urls=body.source_urls)
         old_market = intel.get("market") or {}
         saved = old_market.get("evidence") or []
         dedupe = {(str(row.get("url")), str(row.get("snippet"))) for row in saved}
-        merged = saved + [row for row in evidence if (str(row.get("url")), str(row.get("snippet"))) not in dedupe]
+        merged = [row for row in evidence if (str(row.get("url")), str(row.get("snippet"))) not in dedupe] + saved
         # Retain prior evidence IDs so existing strategy, roadmap and references remain readable.
         market = market_rag.analyse(merged, questions=[query], product=name, target_url=target)
         market["competitors"] = [row for row in old_market.get("competitors") or []
@@ -582,7 +579,7 @@ def refresh_research(analysis_id: str, body: ResearchRefresh, user: User = Depen
         strategy = proposed
         if any((old_strategy.get("sections") or {}).values()):
             if any((proposed.get("sections") or {}).values()):
-                strategy = {**proposed, "sections": {**old_strategy["sections"], **{
+                strategy = {**proposed, "retained_sections": [k for k, v in old_strategy["sections"].items() if v and not proposed["sections"].get(k)], "sections": {**old_strategy["sections"], **{
                     key: rows for key, rows in proposed["sections"].items() if rows
                 }}}
             else:
