@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Card, ErrorState, LoadingState, type BadgeTone, S
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { engineService, type ProviderRow } from '../../services/engine/engineService';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, arCount } from '../../lib/format';
 import '../../components/applications/applications.css';
 import '../../components/dashboard/dashboard.css';
 import './providers.css';
@@ -90,7 +90,9 @@ function ProviderCard({ row, ar }: { row: ProviderRow; ar: boolean }) {
         <dt>Status</dt><dd><Badge tone={row.configured ? TONE[health.state] ?? 'neutral' : 'neutral'}>{pick(STATE, state, ar)}</Badge></dd>
         {!ar && <><dt>Model</dt><dd>{row.model || 'Not set'}</dd></>}
         <dt>API key</dt><dd>{row.configured ? (ar ? 'موجود' : 'Present') : missing}</dd>
-        <dt>Calls so far</dt><dd>{health.calls} ({health.successes} {ar ? 'استجاب' : 'answered'}, {health.failures} {ar ? 'فشل' : 'failed'})</dd>
+        <dt>Calls so far</dt><dd>{ar
+          ? (health.calls ? `اتعملت ${arCount(health.calls)}، نجح ${arCount(health.successes)} وفشل ${arCount(health.failures)}` : 'لسه مفيش طلبات')
+          : `${health.calls} (${health.successes} answered, ${health.failures} failed)`}</dd>
         <dt>Last answered</dt><dd>{health.last_success_at ? formatDateTime(health.last_success_at) : (ar ? 'لا شيء بعد' : 'None yet')}</dd>
       </dl>
       {health.last_error && (
@@ -244,8 +246,8 @@ export function ProvidersPage() {
                 : data.degraded
                   ? `${pretty(data.fallback)} ${ar ? '(البديل)' : '(fallback)'}`
                   : `${pretty(data.primary)} ${ar ? '(الوضع الطبيعي)' : '(normal)'}`}</dd>
-              <dt>Times it switched over</dt><dd>{data.switches}</dd>
-              <dt>Times it switched back</dt><dd>{data.recoveries}</dd>
+              <dt>Times it switched over</dt><dd>{ar ? arCount(data.switches) : data.switches}</dd>
+              <dt>Times it switched back</dt><dd>{ar ? arCount(data.recoveries) : data.recoveries}</dd>
             </dl>
             {!data.available && (
               <Alert tone="error">
