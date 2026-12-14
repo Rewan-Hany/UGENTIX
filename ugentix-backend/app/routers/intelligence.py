@@ -58,10 +58,10 @@ def _findings(sim, issues: list[Issue]) -> tuple[list[dict], str]:
 _NOT_A_SOURCE = ("tavily.com", "serper.dev", "brave.com/search")
 
 
-_OPEN_BUDGET_SECONDS = 12.0
+_OPEN_BUDGET_SECONDS = 25.0
 
 
-def _open_sources(rows: list[dict], limit: int = 14) -> tuple[list[dict], dict]:
+def _open_sources(rows: list[dict], limit: int = 24) -> tuple[list[dict], dict]:
     """Open the source links the search returned, so "verified" means the page was actually fetched.
 
     The search engine's snippet is not evidence that the page exists or says what the snippet says, so every row
@@ -136,7 +136,7 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
     client = None
     try:
         client = MarketIntelligence()
-        brief = MarketBrief(product=product, queries=[query, f"{product} customer reviews complaints", f"{product} alternatives features pricing", f"{product} customer needs marketing channels"], max_sources=12)
+        brief = MarketBrief(product=product, queries=[query, f"{product} customer reviews complaints", f"{product} alternatives features pricing", f"{product} customer needs marketing channels"], max_sources=18)
         report = client.research(brief)
         rows = _evidence(report)
         rows, opening = _open_sources(rows)
@@ -147,7 +147,7 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
         if not rows and str(report.status) not in ("search_unavailable", "unavailable"):
             log.info("market: first pass returned nothing (%s) for %s, trying a wider query", report.status, product)
             wider = MarketBrief(product=product, queries=[product, f"{product} reviews", f"{product} pricing alternatives", f"{product} customers"],
-                                max_sources=20)
+                                max_sources=26)
             second = client.research(wider)
             second_rows = _evidence(second)
             second_rows, opening = _open_sources(second_rows)

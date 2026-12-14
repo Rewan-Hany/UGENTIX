@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -114,12 +115,79 @@ def _latinise(value):
 
 
 def _hours(n: float) -> str:
-    """Hours the way a person writes them: 8, not 8.0."""
-    return _num(int(n)) if float(n) == int(float(n)) else _num(round(float(n), 1))
+    """A duration in words: ساعتين، خمس ساعات، نص يوم. Never a decimal."""
+    value = float(n or 0)
+    if value < 1:
+        return "أقل من ساعة"
+    whole = int(round(value))
+    if whole == 1:
+        return "ساعة"
+    if whole == 2:
+        return "ساعتين"
+    if whole <= 10:
+        return _num(whole) + " ساعات"
+    return _num(whole) + " ساعة"
+
+
+_ONES_AR = ("صفر", "واحد", "اتنين", "تلاتة", "أربعة", "خمسة", "ستة", "سبعة", "تمانية", "تسعة")
+_TEENS_AR = ("عشرة", "حداشر", "اتناشر", "تلاتاشر", "أربعتاشر", "خمستاشر", "ستاشر", "سبعتاشر", "تمنتاشر", "تسعتاشر")
+_TENS_AR = ("", "", "عشرين", "تلاتين", "أربعين", "خمسين", "ستين", "سبعين", "تمنين", "تسعين")
+
+
+def _number_words(n: int) -> str:
+    """A count said in words: the screens carry no digits at all, and a number in words still reads as a count."""
+    if n < 0:
+        return "سالب " + _number_words(-n)
+    if n < 10:
+        return _ONES_AR[n]
+    if n < 20:
+        return _TEENS_AR[n - 10]
+    if n < 100:
+        tens, ones = divmod(n, 10)
+        return _TENS_AR[tens] + (" و" + _ONES_AR[ones] if ones else "")
+    if n < 1000:
+        hundreds, rest = divmod(n, 100)
+        head = ("مية" if hundreds == 1 else _ONES_AR[hundreds] + "مية")
+        return head + (" و" + _number_words(rest) if rest else "")
+    thousands, rest = divmod(n, 1000)
+    head = "ألف" if thousands == 1 else ("ألفين" if thousands == 2 else _number_words(thousands) + " ألف")
+    return head + (" و" + _number_words(rest) if rest else "")
 
 
 def _num(n: int | float | None) -> str:
-    return "—" if n is None else _ar_digits(str(n))
+    """Counts as words, never digits: every figure on these screens is spoken, not printed."""
+    if n is None:
+        return "—"
+    try:
+        value = int(round(float(n)))
+    except (TypeError, ValueError):
+        return str(n)
+    if abs(value) > 999999:
+        return "عدد كبير"
+    return _number_words(value)
+
+
+def _conf_word(pct: int) -> str:
+    """Confidence said in words: عالية، متوسطة، ضعيفة."""
+    if pct >= 80:
+        return "ثقة عالية"
+    if pct >= 60:
+        return "ثقة متوسطة"
+    return "ثقة ضعيفة"
+
+
+_DIGITS = re.compile(r"[0-9\u0660-\u0669]+")
+
+
+def _no_digits(text: str) -> str:
+    """Every digit in a finished sentence, said as a word instead."""
+    def swap(match: re.Match) -> str:
+        raw = match.group(0)
+        try:
+            return _number_words(int(raw.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))))
+        except ValueError:
+            return raw
+    return _DIGITS.sub(swap, str(text or ""))
 
 
 def _digest(detail: dict) -> dict:
@@ -237,7 +305,7 @@ def _action_kind(step: dict) -> str:
 def _with_confidence(text: str, d: dict) -> str:
     """One item, then how sure the run is and what the figure rests on."""
     pct, why, raise_it = _confidence(d)
-    tail = f" (ثقة {pct}٪: {why}."
+    tail = f" ({_conf_word(pct)}: {why}."
     if raise_it:
         tail += f" {raise_it}"
     return f"{text}{tail})"
@@ -290,12 +358,12 @@ def _plan_confidence(step: dict) -> str:
     try:
         impact = float(step.get("impact"))
         pct += min(15, round(impact * 15))
-        why.append(f"أهميته {_num(round(impact * 10) / 10)} من ١٠")
+        why.append("أهميته " + ("عالية" if impact >= 0.66 else ("متوسطة" if impact >= 0.33 else "منخفضة")))
     except (TypeError, ValueError):
         pass
     pct = int(max(30, min(90, pct)))
     tail = "، وتأكيدها بعد التنفيذ بإعادة الفحص هيرفعه" if pct < 80 else ""
-    return f"ثقة {pct}٪: " + "، ".join(why) + tail
+    return f"{_conf_word(pct)}: " + "، ".join(why) + tail
 
 
 def _composed(detail: dict) -> dict:
@@ -311,9 +379,14 @@ def _composed(detail: dict) -> dict:
     stages = (detail.get("pipeline") or {}).get("stages") or []
     incomplete = any(str(st.get("status")) in ("unavailable", "partial", "failed") and st.get("key") != "retest"
                      for st in stages)
-    score = str(health) if health is not None else "—"
-    score_line = (f"موقع {site} واخد {score} من 100 على الجزء اللي اتحسب بس، لأن أجزاء من الفحص محتاجة مفتاح أو مصدر"
-                  if incomplete else f"موقع {site} واخد {score} من 100 في آخر فحص")
+    score_word = "—"
+    try:
+        value = float(health)
+        score_word = "كويسة" if value >= 80 else ("متوسطة" if value >= 60 else "ضعيفة")
+    except (TypeError, ValueError):
+        pass
+    score_line = (f"صحة موقع {site} {score_word} على الجزء اللي اتحسب بس، لأن أجزاء من الفحص محتاجة مفتاح أو مصدر"
+                  if incomplete else f"صحة موقع {site} {score_word} في آخر فحص")
 
     sections.append({
         "key": "overview",
@@ -368,7 +441,7 @@ def _composed(detail: dict) -> dict:
             weight = ""
             try:
                 impact = float(x.get("impact"))
-                weight = f"، وأهميته {_num(round(impact * 10) / 10)} من ١"
+                weight = "، وأهميته " + ("عالية" if impact >= 0.66 else ("متوسطة" if impact >= 0.33 else "منخفضة"))
             except (TypeError, ValueError):
                 pass
             covered_txt = f"، وبيغطي {_num(covered)} من المشاكل اللي لقيناها" if covered else ""
@@ -387,13 +460,13 @@ def _composed(detail: dict) -> dict:
 
     st = (a.get("strategy") or {})
     rows = []
-    for key, vals in list((st.get("sections") or {}).items())[:2]:
-        rows += [str(v.get("text", ""))[:120] for v in (vals or [])[:1]]
+    for key, vals in list((st.get("sections") or {}).items()):
+        rows += [str(v.get("text", ""))[:160] for v in (vals or [])[:1]]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
         "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
-        "points": ["افتح التفاصيل التقنية تحت لو عايز تشوف مصادر كل جملة." if rows else
-                   "شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."],
+        "points": (rows[:8] if rows else
+                   ["شغّل الجولة تاني لما تكون أبحاث السوق متاحة، عشان الخطة تتبني على أدلة."]),
     })
 
     mk = a.get("market") or {}
@@ -417,7 +490,7 @@ def _composed(detail: dict) -> dict:
         opened_links = {str(e.get("opened_url") or "") for e in ev_items if e.get("verified") and e.get("opened_url")}
         basis += (f"، واتفتح منهم {_num(len(opened_links))} لينك واتقرا فعلًا" if opened_links
                   else "، ومفيش لينك اتفتح للتحقق")
-        points += [f"ثقة في قراية السوق {pct}٪: {basis}. جولة تانية بمصادر أكتر أو فتح لينكات أكتر هيرفعها.",
+        points += [f"{_conf_word(pct)} في قراية السوق: {basis}. جولة تانية بمصادر أكتر أو فتح لينكات أكتر هيرفعها.",
                    "اللي جاي من السوق فرضيات محتاجة تأكيد بكلام مع عملاء حقيقيين، مش أرقام مقاسة.",
                    "كل مصدر متسجّل باسمه ولينكه، وتقدري ترجعي له في أي وقت."]
         sections.append({
@@ -565,6 +638,10 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
     digest = _digest(detail)
     payload = _from_model(digest) or _composed(detail)
+    if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
+        payload["sections"] = [{**sec, "intro": _no_digits(sec.get("intro", "")),
+                                "points": [_no_digits(pt) for pt in (sec.get("points") or [])]}
+                               for sec in payload["sections"]]
     row = AnalysisArabic(analysis_id=sim.simulation_id, payload=json.dumps(payload, ensure_ascii=False),
                          source=payload.get("source", "composed"))
     db.add(row)

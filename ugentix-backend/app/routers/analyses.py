@@ -500,7 +500,7 @@ def ask_analysis(analysis_id: str, body: dict | None = None, user: User = Depend
     words = [w for w in _norm_words(question) if len(w) > 2]
 
     rows: list[tuple[float, str, str]] = []
-    from .analysis_arabic import CODE_AR
+    from .analysis_arabic import CODE_AR, _conf_word, _num
     for d in analysis.get("dossiers") or []:
         code = str(d.get("code") or d.get("category") or "")
         arabic_line = CODE_AR.get(code, "مشكلة محتاجة مراجعة")
@@ -508,7 +508,7 @@ def ask_analysis(analysis_id: str, body: dict | None = None, user: User = Depend
         score = _overlap(words, text)
         if score:
             conf = int(round(float(d.get("confidence") or 0) * 100))
-            rows.append((score + 0.1, f"{arabic_line} في صفحة {_host(d.get('page_url'))} (ثقة {conf}٪)",
+            rows.append((score + 0.1, f"{arabic_line} في صفحة {_host(d.get('page_url'))} ({_conf_word(conf)})",
                          f"سجل الفحص في المتصفح: صفحة {_host(d.get('page_url'))}"))
     for e in analysis.get("evidence") or []:
         if not e.get("verified"):
@@ -528,8 +528,8 @@ def ask_analysis(analysis_id: str, body: dict | None = None, user: User = Depend
     top = rows[:3]
     if not top:
         return {"answer": "السؤال ده مش متغطّي في اللي اتسجل في الجولة دي، ومش هخترع جواب. اللي الجولة بتقدر تجاوب عليه: "
-                          f"{len(analysis.get('dossiers') or [])} مشكلة اتشافت في المتصفح، و"
-                          f"{sum(1 for e in (analysis.get('evidence') or []) if e.get('verified'))} مصدر اتفتح واتقرا، "
+                          f"{_num(len(analysis.get('dossiers') or []))} مشكلة اتشافت في المتصفح، و"
+                          f"{_num(sum(1 for e in (analysis.get('evidence') or []) if e.get('verified')))} مصدر اتفتح واتقرا، "
                           "وخطة الإصلاح.", "sources": [], "grounded": False}
     answer = " ".join(r[1] for r in top)
     return {"answer": answer, "sources": [r[2] for r in top], "grounded": True}

@@ -516,10 +516,40 @@ function AskCard({ id }: { id: string }) {
   );
 }
 
+function AfterSlot({ shot, id, canRetest }: { shot?: Shot; id: string; canRetest: boolean }) {
+  const navigate = useNavigate();
+  if (shot) return <ShotImage shot={shot} caption="بعد الإصلاح (من جولة إعادة الفحص)" />;
+  return (
+    <figure style={{ margin: 0 }}>
+      <div style={{ minHeight: 96, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center',
+                    justifyContent: 'center', borderRadius: 8, padding: 10, textAlign: 'center',
+                    border: '1px dashed var(--color-border)' }}>
+        <span className="an-muted" style={{ fontSize: 12 }}>
+          لسه مفيش صورة بعد الإصلاح. بتظهر بعد جولة إعادة فحص على الصفحة بعد ما تتصلح، ومش بنحط صورة تقديرية مكانها.
+        </span>
+        {canRetest && (
+          <Button onClick={async () => {
+            try { const r = await analysisService.retest(id, []); navigate(`/analyses/${r.simulation_id}`); } catch { /* stay */ }
+          }}>ابدئي إعادة الفحص</Button>
+        )}
+      </div>
+      <figcaption className="an-muted" style={{ fontSize: 12, marginTop: 4 }}>بعد الإصلاح</figcaption>
+    </figure>
+  );
+}
+
 function ProblemPictures({ d }: { d: AnalysisDetail }) {
   const shots = (f: Dossier) => arr((f as { screenshots?: Shot[] }).screenshots);
   const marked = (f: Dossier) => shots(f).filter((x) => (x as { highlighted?: boolean }).highlighted);
   const plain = (f: Dossier) => shots(f).filter((x) => !(x as { highlighted?: boolean }).highlighted);
+  // A real "after the fix" picture only exists when a re-test ran on the fixed page and recorded one.
+  const retestFindings = arr((d.retest as { findings?: unknown[] } | undefined)?.findings
+    ?? (d.retest as { dossiers?: unknown[] } | undefined)?.dossiers) as Dossier[];
+  const afterShot = (f: Dossier): Shot | undefined => {
+    const code = (f as Dossier & { code?: string }).code ?? f.category ?? '';
+    const match = retestFindings.find((x) => String((x as Dossier & { code?: string }).code ?? x.category ?? '') === String(code));
+    return arr((match as { screenshots?: Shot[] } | undefined)?.screenshots)[0];
+  };
   const rows = arr(d.analysis?.dossiers).slice(0, 12);
   if (!rows.length) return null;
   return (
@@ -533,7 +563,7 @@ function ProblemPictures({ d }: { d: AnalysisDetail }) {
             <p style={{ marginBottom: 8 }}><strong>{findingLine(String(f.code ?? f.category ?? ''), String(f.page_url ?? ''), true)}</strong></p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               {problem && <ShotImage shot={problem} caption="مكان المشكلة (مقرّب ومحدَّد بالإطار الأحمر)" zoom />}
-              {page && <ShotImage shot={page} caption="الصفحة كاملة زي ما الزائر شافها" />}
+              <AfterSlot shot={afterShot(f)} id={d.analysis_id} canRetest={d.status !== 'running'} />
             </div>
           </Card>
         );
@@ -599,8 +629,10 @@ export function AnalysisPage() {
   const dossiersForStory = arr(detail.analysis?.dossiers);
   const worst = dossiersForStory.slice().sort((x: any, y: any) => (sevRank[x.severity] ?? 3) - (sevRank[y.severity] ?? 3))[0];
   const topSeverity = worst ? (ar ? findingLine(String((worst as any).code ?? (worst as any).category ?? ''), String((worst as any).page_url ?? ''), true) : String(worst.title || '').slice(0, 90)) : '';
-  const count = (n: number) => new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US').format(n);
   const found = detail.issue_count || dossiersForStory.length;
+  // No digits on the Arabic screens: a score becomes a word the reader can act on.
+  const healthWord = detail.health_score == null ? ''
+    : detail.health_score >= 80 ? 'كويسة' : detail.health_score >= 60 ? 'متوسطة' : 'ضعيفة';
 
   const arSection = arabic.find((x) => x.key === (TAB_SECTION[tab] ?? ''));
   const tabBody = (
@@ -638,12 +670,12 @@ export function AnalysisPage() {
       >
         {incomplete
           ? (ar
-            ? <>الجولة دي فحصت جزء من الموقع بس، واللي تحتها مبني على اللي اتحسب فعلًا{found > 0 ? <>، ولقينا {count(found)} مشكلة في الجزء اللي اشتغل</> : null}. اللي ناقص محتاج مفتاح أو مصدر، مش حكم على الموقع.</>
+            ? <>الجولة دي فحصت جزء من الموقع بس، واللي تحتها مبني على اللي اتحسب فعلًا{found > 0 ? <>، ولقينا مشاكل في الجزء اللي اشتغل</> : null}. اللي ناقص محتاج مفتاح أو مصدر، مش حكم على الموقع.</>
             : <>This run covered part of the site; what follows rests only on what was computed{found > 0 ? `, where ${found} problem${found === 1 ? '' : 's'} were found` : ''}. The rest needs a key or a source, not a verdict on the site.</>)
           : (ar
             ? (found === 0
-              ? <>الجولة دي ما سجّلتش مشاكل على الموقع{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>
-              : <>{count(found)} {found >= 3 && found <= 10 ? 'مشاكل' : 'مشكلة'} على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>، وصحة الموقع {count(detail.health_score)} من ١٠٠</> : null}.</>)
+              ? <>الجولة دي ما سجّلتش مشاكل على الموقع.</>
+              : <>فيه مشاكل على الموقع{topSeverity ? <>، أهمها <b>{topSeverity}</b></> : ''}{healthWord ? <>، وصحة الموقع {healthWord}</> : null}.</>)
             : <>{found} problem{found === 1 ? '' : 's'} found{topSeverity ? <>, the most serious being <b>{topSeverity}</b></> : ''}{detail.health_score != null ? <>, with a health score of {detail.health_score} out of 100</> : null}.</>)}
       </Story>
       {(detail.status === 'failed' || failedStage) && <Alert tone="warning"><strong>{ar ? 'الاختبار في المتصفح وقف في النص.' : 'The browser test stopped partway.'}</strong> {ar ? 'اللي اتجمع قبل ما يقف محفوظ تحت زي ما هو، ومفيش حاجة اتزودت من عندنا.' : 'What was collected before it stopped is kept below exactly as it is; nothing was filled in.'} {(ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint) && <strong>{ar ? 'تعملي إيه: ' : 'What to do: '}{ar ? ((failedStage as { hint_ar?: string } | undefined)?.hint_ar || failedStage?.hint) : failedStage?.hint}</strong>}</Alert>}
