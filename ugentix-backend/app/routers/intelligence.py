@@ -93,7 +93,10 @@ _SECTION_QUERIES = {
 
 
 _NAME_PHRASE = re.compile(r"(?:جامعة|الجامعة|أكاديمية|الأكاديمية)\s+[\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?")
+_NAME_TAIL = {"تضم", "نبذة", "مختصرة", "باللغة", "متنوعة", "تأسست", "تقدم", "تقع", "تعد", "وهي", "كما", "حيث",
+              "توفر", "تمنح", "تتيح", "لديها", "بها", "منها"}
 _NAME_STOP = {"الخاصة", "الحكومية", "الأهلية", "الدولية", "المصرية", "في", "من", "على", "التي", "اللي", "مصر",
+              "المناسبة", "المختلفة", "المتاحة", "التالية", "المذكورة", "المعروفة",
               "القاهرة", "الجديدة", "المعتمدة", "الرائدة", "الكبرى", "العالمية", "الأجنبية", "التكنولوجية"}
 
 
@@ -115,9 +118,22 @@ def _names_on_page(url: str, timeout: float = 8.0) -> list[str]:
         return []
     found: list[str] = []
     for match in _NAME_PHRASE.finditer(text):
-        phrase = match.group(0).split(" و")[0].strip()
-        head = phrase.split()[1] if len(phrase.split()) > 1 else ""
-        if not head or head in _NAME_STOP or phrase in found:
+        # A page's markup leaves runs of spaces and newlines inside a phrase: the name is the words, not the layout.
+        phrase = " ".join(match.group(0).split()).split(" و")[0].strip()
+        words = phrase.split()
+        if len(words) < 2 or len(words) > 4:
+            continue
+        if any(word in _NAME_STOP for word in words[1:]):
+            continue
+        # A name runs until the sentence around it starts: "جامعة النهضة تضم" is "جامعة النهضة".
+        tail = _NAME_TAIL
+        cut = [i for i, word in enumerate(words) if i and word in tail]
+        if cut:
+            words = words[:cut[0]]
+            phrase = " ".join(words)
+        if len(words) < 2:
+            continue
+        if phrase in found:
             continue
         found.append(phrase)
         if len(found) >= 8:
@@ -148,7 +164,7 @@ def _section_search(product: str, sections: list[str], target_url: str = "") -> 
             seen.append(url)
             out.append(row)
     # The names a list page carries are in its body, not in the one line the market layer kept from it.
-    for row in out[:3]:
+    for row in out[:6]:
         names = _names_on_page(str(row.get("url") or ""))
         if names:
             row["snippet"] = (str(row.get("snippet") or "") + " " + " و".join(names)).strip()[:600]

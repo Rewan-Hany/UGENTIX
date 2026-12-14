@@ -155,6 +155,9 @@ def _line_is_shown(text: str) -> str | None:
     text = _fix_terms(_arabic_name_line(text)).strip()
     if not text or _DIGIT.search(text) or _names_foreign(text):
         return None
+    # A line written in English is not an Arabic line: the reader asked for Arabic, so it never reaches the screen.
+    if not _ARABIC.search(text):
+        return None
     # A Latin word inside an Arabic sentence is the leak she named; a line that is not Arabic at all is not this rule's.
     if _ARABIC.search(text) and _LATIN.search(text):
         return None
@@ -288,6 +291,7 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
     if not compact:
         return {"status": "unavailable", "reason_code": "no_verified_evidence",
                 "reason": "No verified market passages were available."}
+    extra_rows: list[dict] = []
     try:
         config = None
         if client is None:
@@ -340,6 +344,7 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
             except Exception:  # noqa: BLE001 - a failed top-up leaves the sections as they are
                 extra = []
             if extra:
+                extra_rows.extend([row for row in extra if isinstance(row, dict)])
                 known = {str(row.get("id")) for row in compact}
                 fresh = [row for row in _compact_evidence(list(evidence) + list(extra), target_url, question)
                          if str(row.get("id")) not in known]
@@ -357,8 +362,16 @@ def build(product, target_url, evidence, findings, plan, client=None, question="
                                 sections[key] = rows
                     except ProviderError:
                         pass
-        if not sections.get("competitors"):
-            sections["competitors"] = _competitor_entries(compact, product)
+        # A competitors section that names nobody is the filler she rejected, even when the writer returned it: the
+        # names are on the pages this run opened, so the section is written from them instead.
+        # The pages the run fetched for the empty sections carry the names even when their one-line claim did not fit
+        # the evidence window, so they are read here as well.
+        named_rivals = _competitor_entries(compact + extra_rows, product)
+        if named_rivals:
+            current = sections.get("competitors") or []
+            rivals = [name.split(":")[0].strip() for name in (entry["text"] for entry in named_rivals)]
+            if not any(rival in str(entry.get("text") or "") for entry in current for rival in rivals):
+                sections["competitors"] = named_rivals
         if not any(sections.values()):
             return {"status": "unavailable", "reason_code": "no_supported_proposals",
                     "reason": "No returned proposal had the required source, action and test."}
