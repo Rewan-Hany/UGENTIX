@@ -43,6 +43,23 @@ def _compact_findings(findings) -> list[dict]:
     return rows
 
 
+#: Words that make a line specific: an institution, a company, or the product itself.
+_SPECIFIC = ("جامعة", "كلية", "معهد", "أكاديمية", "منصة", "شركة", "University", "College", "Institute",
+             "Academy", "Platform", "Group", "Inc", "Ltd", "School", "Trustpilot", "Google", "Facebook",
+             "Instagram", "LinkedIn", "YouTube", "TikTok", "Amazon", "Wikipedia")
+
+
+def _names_something(text: str) -> bool:
+    """True when a plan line carries a name a reader could look up, not just a description of a category."""
+    if any(word in text for word in _SPECIFIC):
+        return True
+    import re
+    # A capitalised multi-word name in Latin script, or an Arabic proper noun after "زي" / "مثل".
+    if re.search(r"\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+", text):
+        return True
+    return bool(re.search(r"(?:زي|مثل|عن|في)\s+[\u0621-\u064A]{3,}", text))
+
+
 def validate(raw, evidence, findings):
     ids = {str(e['id']) for e in evidence if e.get('id') and e.get('url')}
     defects = {str(f['finding_id']) for f in findings if f.get('finding_id')}
@@ -59,7 +76,12 @@ def validate(raw, evidence, findings):
             deps = row.get('finding_ids', [])
             if not isinstance(deps, list) or any(not isinstance(d, str) or d not in defects for d in deps):
                 continue
-            result[field].append({'text': row['text'][:1500], 'evidence_ids': refs, 'finding_ids': deps})
+            text = row['text'][:1500]
+            # A line that names nothing is filler: no institution, no platform, no company, no product. The reader
+            # asked for specifics, so a general sentence is dropped and the section reports the gap instead.
+            if not _names_something(text):
+                continue
+            result[field].append({'text': text, 'evidence_ids': refs, 'finding_ids': deps})
     return result
 
 

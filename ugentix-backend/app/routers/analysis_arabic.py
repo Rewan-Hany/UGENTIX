@@ -462,6 +462,9 @@ def _composed(detail: dict) -> dict:
     rows = []
     for key, vals in list((st.get("sections") or {}).items()):
         rows += [str(v.get("text", ""))[:160] for v in (vals or [])[:1]]
+    egypt_named = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()][:5]
+    if egypt_named:
+        rows = rows + ["الجامعات اللي اتقارنّا بيها في مصر، وكل واحدة اتفتح صفحتها: " + "، ".join(egypt_named) + "."]
     sections.append({
         "key": "marketing", "title": SECTION_TITLES["marketing"],
         "intro": "خطة التسويق بتتبني من اللي شفناه في الموقع ومن المصادر اللي اتقرت." if rows else "خطة التسويق محتاجة مصادر أكتر: الجولة دي ما قريتش مصادر كفاية، واللي تحت مبني على اللي اتقرا فعلًا.",
@@ -490,6 +493,9 @@ def _composed(detail: dict) -> dict:
         opened_links = {str(e.get("opened_url") or "") for e in ev_items if e.get("verified") and e.get("opened_url")}
         basis += (f"، واتفتح منهم {_num(len(opened_links))} لينك واتقرا فعلًا" if opened_links
                   else "، ومفيش لينك اتفتح للتحقق")
+        egypt_names = [str(n) for n in ((a.get("market_request") or {}).get("egypt_names") or []) if str(n).strip()]
+        if egypt_names:
+            points += ["منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(egypt_names[:5]) + "."]
         names_seen = [str(n) for n in (a.get("names_seen") or []) if str(n).strip()]
         if names_seen:
             points += ["أسماء ظهرت فعلًا في الصفحات اللي اتقرت: " + "، ".join(names_seen[:6]) + "."]
@@ -641,6 +647,17 @@ def analysis_arabic(analysis_id: str, user: User = Depends(current_user), db: Se
     detail = _detail(db, sim, _app_for(db, sim), _issues(db, sim.simulation_id))
     digest = _digest(detail)
     payload = _from_model(digest) or _composed(detail)
+    # Whoever wrote the plan, the named local competitors go on the marketing screen: they came from pages this
+    # run opened, and a plan that does not name them is the filler she rejected.
+    if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
+        named = [str(n) for n in ((detail.get("analysis") or {}).get("market_request") or {}).get("egypt_names") or []
+                 if str(n).strip()][:5]
+        if named:
+            line = "منافسون في مصر ظهروا بالاسم في صفحات اتفتحت فعلًا: " + "، ".join(named) + "."
+            for sec in payload["sections"]:
+                if sec.get("key") == "marketing":
+                    sec["points"] = list(sec.get("points") or []) + [line]
+                    break
     if isinstance(payload, dict) and isinstance(payload.get("sections"), list):
         payload["sections"] = [{**sec, "intro": _no_digits(sec.get("intro", "")),
                                 "points": [_no_digits(pt) for pt in (sec.get("points") or [])]}

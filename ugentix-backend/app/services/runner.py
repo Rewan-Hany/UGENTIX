@@ -203,7 +203,7 @@ def _run(simulation_id: str) -> None:
             bundle["market_request"] = meta
             bundle["verified_sources"] = len(opened)
             from ai_engine.intelligence.strategy import build as build_strategy
-            names: list[str] = []
+            names: list[str] = [str(n) for n in (meta.get("egypt_names") or [])]
             for row in evidence:
                 for name in (row.get("names") or []):
                     if name not in names:

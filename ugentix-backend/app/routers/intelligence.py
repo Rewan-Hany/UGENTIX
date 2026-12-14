@@ -93,8 +93,60 @@ def _names_in(html: str) -> list[str]:
     # Gaps" or "Analytics Platform" is prose, not a competitor, and putting it in the plan would be filler again.
     institutional = ("University", "Universities", "College", "Institute", "Academy", "School", "Polytechnic",
                      "جامعة", "كلية", "معهد", "أكاديمية", "Inc", "Ltd", "LLC", "Group", "Holding")
-    names = [name for name, _ in ranked if any(word in name for word in institutional)]
+    bad_words = ("What", "Which", "Cheapest", "Accredited", "Offer", "Rankings", "Group", "List", "Best", "Top",
+                 "Private Universities", "Public Universities", "Online Universities", "Medical Schools")
+    names = []
+    for name, _ in ranked:
+        if not any(word in name for word in institutional):
+            continue
+        if any(word in name for word in bad_words):
+            continue
+        if name.endswith("Universities") or name.endswith("Colleges"):
+            continue
+        if len(name.split()) < 2 or "." in name or name.count("University") > 1:
+            continue
+        names.append(name)
     return names[:14]
+
+
+_EGYPT_QUERIES = ("أفضل الجامعات الخاصة في مصر", "private universities in Egypt list",
+                  "الجامعات المنافسة في مصر", "universities in Egypt like {product}")
+
+
+def _egyptian_pass(product: str) -> tuple[list[dict], list[str]]:
+    """Search for the institutions this product is up against in Egypt, and open the pages that name them."""
+    from ai_engine.market.providers import SearchRouter
+
+    try:
+        router = SearchRouter.from_env()
+    except Exception:  # noqa: BLE001
+        return [], []
+    urls: list[str] = []
+    for query in _EGYPT_QUERIES:
+        try:
+            resp = router.search(query.format(product=product), max_results=8)
+        except Exception:  # noqa: BLE001
+            continue
+        for row in resp.results:
+            url = str(getattr(row, "url", "") or "")
+            if url.startswith("http") and url not in urls:
+                urls.append(url)
+    if not urls:
+        return [], []
+    rows = [{"url": url, "domain": url.split("//")[-1].split("/")[0], "title": "", "snippet": "",
+             "tier": "egypt", "retrieved_at": ""} for url in urls[:10]]
+    rows, _ = _open_sources(rows, limit=10)
+    names: list[str] = []
+    for row in rows:
+        if not row.get("verified"):
+            continue
+        host = str(row.get("domain") or "")
+        if not (host.endswith(".eg") or row.get("mentions_egypt")):
+            continue
+        for name in (row.get("names") or []):
+            if name not in names:
+                names.append(name)
+    return rows, names[:12]
 
 
 _OPEN_BUDGET_SECONDS = 25.0
@@ -139,6 +191,8 @@ def _open_sources(rows: list[dict], limit: int = 24) -> tuple[list[dict], dict]:
                 row["opened_chars"] = len(body)
                 if ok:
                     row["names"] = _names_in(body)[:12]
+                    lowered = body.lower()
+                    row["mentions_egypt"] = ("egypt" in lowered) or ("مصر" in body)
             except Exception as exc:  # noqa: BLE001 - an unopened link is a fact, not a crash
                 row["open_error"] = type(exc).__name__
             seen[url] = {"verified": row["verified"], "opened_url": row["opened_url"],
@@ -202,6 +256,11 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
                                "sources": len(rows)}
             except Exception as exc:  # noqa: BLE001 - a missing competitor pass must not lose the market read
                 log.info("market: competitor pass skipped (%s)", type(exc).__name__)
+        egypt_rows, egypt_names = _egyptian_pass(product)
+        if egypt_rows:
+            seen = {str(r.get("url")) for r in rows}
+            rows += [r for r in egypt_rows if str(r.get("url")) not in seen]
+            passes += 1
         # A search that comes back empty is not the end of the section. Ask once more, wider and simpler, before
         # the page is told there is no evidence: the same query can return nothing on one attempt and plenty on
         # the next, and an empty market section is the failure a reader notices first.
@@ -219,7 +278,8 @@ def _market(application: Application, query: str, product: str) -> tuple[list[di
                 report = second
         meta = {"status": report.status, "sources_read": sum(1 for s in report.sources if s.ok),
                 "queries": report.queries, "notes": report.notes[:4], "passes": passes,
-                "links_opened": opening.get("opened", 0), "links_verified": opening.get("verified", 0)}
+                "links_opened": opening.get("opened", 0), "links_verified": opening.get("verified", 0),
+                "egypt_names": egypt_names}
     except SearchUnavailable as exc:
         rows, meta = [], {"status": "unavailable", "reason": "no search provider is configured", "detail": str(exc)[:160]}
     except Exception as exc:

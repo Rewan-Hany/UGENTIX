@@ -366,6 +366,7 @@ def _analysis_block(sim: Simulation, issues: list[Issue]) -> dict:
     icp_rows = (strategy.get("sections") or {}).get("icp") or []
     return {
         "names_seen": ((summary.get("intelligence") or {}).get("names_seen") or []),
+        "market_request": ((summary.get("intelligence") or {}).get("market_request") or {}),
         "dossiers": _dossiers(sim, issues),
         # "verified" means the page behind the link was actually opened and read in this run, not that a search
         # engine mentioned it. The page shows that per source, so it has to survive the trip to the screen.
