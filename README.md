@@ -16,7 +16,7 @@ pinned: false
 
 **Website testing and market research in one report**
 
-[الدليل التقني بالعربي](docs/technical-guide.md) · [Quick start](#quick-start) · [Report guide](#reading-a-report) · [Architecture](#architecture) · [Arabic setup](README-WINDOWS-AR.md)
+[الدليل التقني بالعربي](docs/technical-guide.md) · [الدليل بالرسومات دون إنترنت](TECHNICAL-GUIDE.html) · [Quick start](#quick-start) · [Report guide](#reading-a-report) · [Architecture](#architecture) · [Arabic setup](README-WINDOWS-AR.md)
 
 </div>
 
@@ -69,7 +69,7 @@ Edit `ugentix-backend/.env` locally. Keep keys on the server. Use a separate ran
 | Setting | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY` | Primary cloud model for visitors, query planning and grounded search |
-| `GROQ_API_KEY` + `GROQ_MODEL` | Backup model. Choose an ID available to your account, such as `openai/gpt-oss-20b` |
+| `GROQ_API_KEY` + `GROQ_MODEL` | Backup model. Choose an ID available to your account, such as `openai/gpt-oss-120b` |
 | TAVILY_API_KEY | Independent web search for market research |
 | GEMINI_API_KEY_2, GROQ_API_KEY_2, TAVILY_API_KEY_2 | Optional second keys. Each provider tries its own backup before the next provider. Keys on the same quota may be exhausted together. |
 | `UGENTIX_SEARCH_PROVIDERS=gemini,tavily` | Explicit two-provider order. The default chain also supports Brave and Serper |
@@ -127,6 +127,8 @@ python -m pytest ugentix-backend/tests/test_auto_report.py ugentix-backend/tests
 ```
 
 ## Deployment
+
+The Windows source bundle includes the illustrated [HTML guide](TECHNICAL-GUIDE.html). Open that file locally to read it offline. Compose reads primary and optional secondary keys from the root deployment environment. On hosted services set the optional `GEMINI_API_KEY_2`, `GROQ_API_KEY_2` and `TAVILY_API_KEY_2` as private environment variables.
 
 Configure secrets on the service, restrict provider administration and provision persistent storage for both the database and screenshots. A hosted process needs its own model runtime to write locally. It cannot use a teammate’s loopback server. Cloud-only deployments consume provider credits for writing.
 

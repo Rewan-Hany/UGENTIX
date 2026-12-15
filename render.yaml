@@ -25,13 +25,13 @@ services:
       - key: LLM_MODEL
         value: gemini-3.5-flash-lite
       - key: GROQ_MODEL
-        value: openai/gpt-oss-20b
+        value: openai/gpt-oss-120b
       - key: UGENTIX_LLM_FAILOVER
         value: "1"
       - key: UGENTIX_LLM_FALLBACK
         value: groq
       - key: UGENTIX_SEARCH_PROVIDERS
-        value: tavily,gemini
+        value: gemini,tavily,brave,serper
       - key: UGENTIX_STRICT_REAL_DATA
         value: "1"
       - key: ALLOW_PRIVATE_TARGETS
